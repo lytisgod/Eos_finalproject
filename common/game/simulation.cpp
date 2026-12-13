@@ -83,6 +83,27 @@ void Simulation::startRound()
     state_.roundTick = 0;
 }
 
+void Simulation::finishByHp()
+{
+    if (state_.status == RoundStatus::playing) {
+        const auto p1 = state_.players[0].hp;
+        const auto p2 = state_.players[1].hp;
+        state_.status = p1 == p2 ? RoundStatus::draw :
+                        p1 > p2 ? RoundStatus::playerOneWon : RoundStatus::playerTwoWon;
+    }
+}
+
+void Simulation::reward(std::size_t player, QuizReward reward)
+{
+    if (state_.status == RoundStatus::playing && player < state_.players.size()) {
+        if (reward == QuizReward::attack) {
+            state_.players[player].attackBoost = true;
+        } else if (reward == QuizReward::shield) {
+            state_.players[player].shield = true;
+        }
+    }
+}
+
 void Simulation::step(const std::array<InputState, 2>& input)
 {
     if (state_.status != RoundStatus::playing) {
@@ -97,7 +118,9 @@ void Simulation::step(const std::array<InputState, 2>& input)
         }
         if (player.cooldown == 0 && (input[i].buttons & InputState::fire)) {
             state_.projectiles.push_back(
-                {player.position, player.direction * projectileSpeedPerTick, i, projectileLifetime});
+                {player.position, player.direction * projectileSpeedPerTick, i, projectileLifetime,
+                 player.attackBoost ? 2 * damage : damage});
+            player.attackBoost = false;
             player.cooldown = shotInterval;
         }
     }
@@ -108,7 +131,11 @@ void Simulation::step(const std::array<InputState, 2>& input)
         const auto next = projectile.position + projectile.velocity;
         const auto target = 1 - projectile.owner;
         if (hitPlayer(projectile.position, next, state_.players[target].position)) {
-            damageThisTick[target] += damage;
+            if (state_.players[target].shield) {
+                state_.players[target].shield = false;
+            } else {
+                damageThisTick[target] += projectile.damage;
+            }
             return true;
         }
         projectile.position = next;

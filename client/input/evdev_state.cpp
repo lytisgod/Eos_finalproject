@@ -1,4 +1,5 @@
 #include "client/input/evdev_state.hpp"
+#include "common/input/quiz_layout.hpp"
 
 #include <algorithm>
 
@@ -51,6 +52,14 @@ InputState EvdevState::snapshot() const
             normalized(x_, aimWidth), normalized(y_, aimHeight)};
 }
 
+unsigned EvdevState::takeQuizChoice()
+{
+    const auto choice = keyboard_.reportedChoice ? keyboard_.reportedChoice : mouse_.reportedChoice;
+    keyboard_.reportedChoice = 0;
+    mouse_.reportedChoice = 0;
+    return choice;
+}
+
 FrameResult EvdevState::consume(DeviceKind kind, const input_event& event)
 {
     auto& frame = frameFor(kind);
@@ -70,11 +79,22 @@ FrameResult EvdevState::consume(DeviceKind kind, const input_event& event)
             frame.dx = 0;
             frame.dy = 0;
         }
+        if (frame.reportedChoice == 0 && frame.choice != 0) {
+            frame.reportedChoice = kind == DeviceKind::mouse ? quizOptionAt(snapshot()) : frame.choice;
+        }
+        frame.choice = 0;
         return FrameResult::report;
     }
     if (event.type == EV_KEY) {
         const auto button = buttonFor(kind, event.code);
         if (event.value == 1) {
+            if (frame.choice == 0) {
+                if (kind == DeviceKind::mouse && event.code == BTN_LEFT && !(frame.pending & InputState::fire)) {
+                    frame.choice = 1;
+                } else if (kind == DeviceKind::keyboard) {
+                    frame.choice = event.code == KEY_A ? 1 : event.code == KEY_B ? 2 : event.code == KEY_C ? 3 : 0;
+                }
+            }
             frame.pending |= button;
         } else if (event.value == 0) {
             frame.pending &= ~button;

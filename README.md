@@ -3,7 +3,7 @@
 [完整架構與 Phase 0–9 驗收計畫](PROJECT_PLAN.md)
 · [兩台 Raspberry Pi 3B 的 Ethernet 直連步驟](docs/architecture/ethernet-direct.md)
 
-目前提供 C++17 診斷程式、直連驗收腳本、UDP 收發工具和 Phase 3 的 SDL2 本機對戰原型。雙機直連使用 Host `192.168.77.2` 和 Client `192.168.77.1`。
+目前提供 C++17 診斷程式、直連驗收、UDP 收發、SDL2 本機對戰、headless evdev 診斷與 Phase 5 雙機對戰。雙機直連使用 Host `192.168.77.2` 和 Client `192.168.77.1`。
 
 ## 已實作的步驟
 
@@ -135,3 +135,86 @@ cmake --build build-phase3 --parallel 2
 ```
 
 `--demo` 自動重播兩位玩家的操作，結束後按 Enter 可再播一次。`--verify` 使用隱藏 SDL2 視窗，將同一組輸入以兩種畫面節奏重播，核對位置、HP、子彈和勝負。預期顯示 `replay_status=PASS`。單元測試另涵蓋對角移動、邊界、扣血、冷卻、平局、重開及跳過過期 tick。
+
+## Phase 4 Client 鍵鼠診斷
+
+在 **Client `192.168.77.1`** 的專案目錄編譯。也可以從 Host 登入 Client 執行，鍵盤和滑鼠要接在 Client 的 USB 埠。
+
+```bash
+cmake -S . -B build-phase4 -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=OFF
+cmake --build build-phase4 --parallel 2
+(cd build-phase4 && ctest --output-on-failure -R '^phase4_')
+```
+
+如果 Client 只有 C++ 編譯器，可以直接建置。
+
+```bash
+mkdir -p build-phase4
+c++ -std=c++17 -O2 -I. client/input/evdev_state.cpp client/input/evdev_devices.cpp client/input/evdev_probe.cpp -o build-phase4/evdev_probe
+```
+
+先列出裝置。若顯示 `Permission denied`，可用 `sudo ./build-phase4/evdev_probe --list` 查看能力與路徑，再以相同權限做短時診斷。常駐部署時應只授權服務帳號讀取指定鍵鼠的 event 裝置。
+
+```bash
+./build-phase4/evdev_probe --list
+```
+
+從輸出選 `keyboard=1` 和 `mouse=1` 的裝置，優先用 `/dev/input/by-id/`，其次用 `by-path`。兩個路徑替換成剛列出的值。
+
+```bash
+keyboard=/dev/input/by-id/你的-event-kbd
+mouse=/dev/input/by-id/你的-event-mouse
+env -u DISPLAY -u WAYLAND_DISPLAY ./build-phase4/evdev_probe \
+  --keyboard "$keyboard" --mouse "$mouse" --seconds 30
+```
+
+- 按住並放開 **W**，確認 `buttons` 的 1 位元設起並清除；A、S、D 對應 2、4、8，左鍵對應 16。
+- 移動滑鼠，確認 `aim_x` 和 `aim_y` 變動，值域為 0–65535。
+- 按住鍵或左鍵時拔掉對應裝置，再插回原本 USB 埠。應看到 `status=offline`、該裝置的按住狀態清除，接回後顯示 `status=online`。
+
+未指定路徑時會自動挑選唯一相容裝置，有多個匹配就會要求明確指定。裝置掉線後每秒重試。固定的 `eventN` 路徑適合短測，USB 拔插後若裝置號碼改變，可改用穩定別名。收到 `SYN_DROPPED` 時會清除受影響的按住狀態，丟棄到下一個 `SYN_REPORT`，再向核心查詢目前鍵鈕狀態。診斷程式只輸出遊戲輸入、裝置狀態與計數。 [Linux evdev 事件與同步規格](https://docs.kernel.org/input/event-codes.html)
+
+## Phase 5 雙機 UDP 對戰
+
+更新兩台的專案原始碼。在 **Host**（`192.168.77.2`）建置後，從接 HDMI 的桌面終端機啟動。
+
+```bash
+cmake -S . -B build-phase5 -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=ON
+cmake --build build-phase5 --parallel 2
+(cd build-phase5 && ctest --output-on-failure -R '^phase5_')
+./build-phase5/phase3_game --listen 192.168.77.2 192.168.77.1 47000
+```
+
+在 **Client**（`192.168.77.1`）建置並啟動，裝置路徑換成自己的 `evdev_probe --list` 結果。
+
+```bash
+cmake -S . -B build-phase5 -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=OFF
+cmake --build build-phase5 --parallel 2 --target phase5_client
+./build-phase5/phase5_client 192.168.77.1 192.168.77.2 47000 \
+  --keyboard /dev/input/by-id/usb-CX_2.4G_Wireless_Receiver-event-kbd \
+  --mouse /dev/input/by-id/usb-Logitech_USB_Receiver-if02-event-mouse
+```
+
+如果 Client 只有 C++17 編譯器，可直接建置發送端，再用上一段的方式啟動。
+
+```bash
+mkdir -p build-phase5
+c++ -std=c++17 -O2 -I. common/protocol/input_packet.cpp common/protocol/session_transport.cpp \
+  client/input/evdev_state.cpp client/input/evdev_devices.cpp client/input/evdev_input.cpp \
+  client/network/phase5_client.cpp -o build-phase5/phase5_client
+```
+
+Host 畫面出現 `P2 LIVE` 後按 **Enter**。兩人各用自己的 WASD、滑鼠和左鍵，在 Host 畫面看對戰。P2 的絕對準星與按鍵狀態以 60 Hz 送入。Host 約 250 ms 收不到新的有效輸入時會保留最後準星並停止移動與射擊。Session 約 2 秒未收到有效活性訊息後過期。接回網路或重啟 Client 時會自動重新握手。
+
+要自動驗收，可在 Host 加 `--auto-start --seconds 15`，Client 改用 `--scripted --seconds 10` 取代裝置參數。Host 會在收到 P2 輸入後開始對戰，並在終端機輸出連線、輸入過期、勝負與計數。程式在普通未指定 `--listen` 時仍可跑 Phase 3 本機原型。 [Session 與封包規格](PROJECT_PLAN.md#5-udp-協定草案-v1)
+
+## EOS 雙人搶答
+
+用上節的 Host 與 Client 指令啟動兩人對戰。更新程式後，兩端都要重新建置。Host 畫面有雙方答對數和剩餘時間。
+
+- 每場最多 **100 秒**，包括搶答暫停。第 **20、40、60、80 秒**出題，問答中的移動、子彈、扣血和冷卻一起暫停。
+- 題目與三個選項顯示在共用螢幕。準備提示結束後，兩人各用自己的 **A、B、C** 或以自己的準星點擊選項。
+- Host 收到第一個有效答案後立即續戰。答對交替獲得一次攻擊強化或一次護盾；答錯會顯示正解。已開放的題目會保留到有人回答或全場時間到，期間經過的出題時點會略過。
+- 滿 100 秒時由 HP 較高者獲勝，HP 相同為平局。10 題依序輪替，下一場會從題庫上一次的位置繼續。
+
+題目文字在 `common/game/quiz.hpp`。中文字形已內嵌，Host 使用現有 SDL2 即可顯示。修改題庫或搶答 UI 的字串後，可用 `scripts/generate_quiz_glyphs.py` 重建字形表。 [字型授權](docs/assets/noto-cjk-OFL.txt)

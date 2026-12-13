@@ -16,6 +16,7 @@ public:
     FrameResult consume(DeviceKind kind, const input_event& event);
     void resetDevice(DeviceKind kind, std::uint8_t buttons = 0);
     InputState snapshot() const;
+    unsigned takeQuizChoice();
 
 private:
     struct DeviceFrame {
@@ -24,6 +25,8 @@ private:
         std::int64_t dx = 0;
         std::int64_t dy = 0;
         bool discarding = false;
+        unsigned choice = 0;
+        unsigned reportedChoice = 0;
     };
 
     DeviceFrame& frameFor(DeviceKind kind);

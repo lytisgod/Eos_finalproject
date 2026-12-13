@@ -14,14 +14,23 @@ add_executable(cpp_smoke tests/smoke/cpp_smoke.cpp)
 add_library(eos_protocol STATIC common/protocol/input_packet.cpp)
 target_include_directories(eos_protocol PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
-add_library(eos_game STATIC common/game/simulation.cpp)
+add_library(eos_session_transport STATIC common/protocol/session_transport.cpp)
+target_link_libraries(eos_session_transport PUBLIC eos_protocol)
+
+add_library(eos_game STATIC common/game/simulation.cpp common/game/quiz.cpp)
 target_include_directories(eos_game PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_library(eos_evdev_state STATIC client/input/evdev_state.cpp)
 target_include_directories(eos_evdev_state PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
-add_executable(evdev_probe client/input/evdev_probe.cpp client/input/evdev_devices.cpp)
-target_link_libraries(evdev_probe PRIVATE eos_evdev_state)
+add_library(eos_evdev STATIC client/input/evdev_devices.cpp client/input/evdev_input.cpp)
+target_link_libraries(eos_evdev PUBLIC eos_evdev_state)
+
+add_executable(evdev_probe client/input/evdev_probe.cpp)
+target_link_libraries(evdev_probe PRIVATE eos_evdev)
+
+add_executable(phase5_client client/network/phase5_client.cpp)
+target_link_libraries(phase5_client PRIVATE eos_evdev eos_session_transport)
 
 add_executable(udp_sender client/network/udp_sender.cpp)
 target_link_libraries(udp_sender PRIVATE eos_protocol)
@@ -40,6 +49,10 @@ if(BUILD_TESTING)
     add_executable(game_simulation_test tests/unit/game_simulation_test.cpp)
     target_link_libraries(game_simulation_test PRIVATE eos_game)
     add_test(NAME phase3_game_simulation COMMAND game_simulation_test)
+
+    add_executable(quiz_test tests/unit/quiz_test.cpp)
+    target_link_libraries(quiz_test PRIVATE eos_game eos_protocol)
+    add_test(NAME phase7_quiz_rules COMMAND quiz_test)
 
     add_executable(evdev_state_test tests/unit/evdev_state_test.cpp)
     target_link_libraries(evdev_state_test PRIVATE eos_evdev_state)
@@ -72,10 +85,12 @@ if(DUAL_RPI_BUILD_HOST)
 
     add_executable(phase3_game
         host/app/phase3_main.cpp
+        host/network/remote_input.cpp
         host/rendering/arena_renderer.cpp
+        host/rendering/quiz_overlay.cpp
         host/rendering/sdl_input.cpp
     )
-    target_link_libraries(phase3_game PRIVATE eos_game ${EOS_SDL2_TARGET})
+    target_link_libraries(phase3_game PRIVATE eos_game eos_session_transport ${EOS_SDL2_TARGET})
 
     if(BUILD_TESTING)
         add_test(NAME phase0_sdl2_dummy COMMAND sdl2_smoke --once)
@@ -88,5 +103,23 @@ if(DUAL_RPI_BUILD_HOST)
             ENVIRONMENT "SDL_VIDEODRIVER=dummy"
             TIMEOUT 30
         )
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME phase5_network_game
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/phase5_test.py"
+                    "$<TARGET_FILE:phase3_game>" "$<TARGET_FILE:phase5_client>"
+            )
+            set_tests_properties(phase5_network_game PROPERTIES
+                ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+                TIMEOUT 18
+            )
+            add_test(NAME phase7_network_quiz
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/phase7_quiz_test.py"
+                    "$<TARGET_FILE:phase3_game>"
+            )
+            set_tests_properties(phase7_network_quiz PROPERTIES
+                ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+                TIMEOUT 32
+            )
+        endif()
     endif()
 endif()

@@ -11,7 +11,9 @@ public:
     explicit SdlInput(bool relativeMouse) : relativeMouse_(relativeMouse) {}
 
     void handle(const SDL_Event& event);
+    InputState snapshot() const;
     InputState takeSnapshot();
+    unsigned takeQuizChoice();
     bool takeStartRequest();
     bool quitRequested() const { return quit_; }
 
@@ -22,6 +24,7 @@ private:
     bool firePressed_ = false;
     bool start_ = false;
     bool quit_ = false;
+    unsigned quizChoice_ = 0;
 };
 
 }  // namespace eos::host

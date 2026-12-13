@@ -1,5 +1,6 @@
 #include "host/rendering/sdl_input.hpp"
 #include "host/rendering/arena_renderer.hpp"
+#include "common/input/quiz_layout.hpp"
 
 #include <algorithm>
 
@@ -30,12 +31,17 @@ void SdlInput::handle(const SDL_Event& event)
             held_ = 0;
             firePressed_ = false;
             start_ = false;
+            quizChoice_ = 0;
         }
         break;
     case SDL_KEYDOWN:
         held_ |= movementButton(event.key.keysym.scancode);
         if (event.key.repeat == 0 && event.key.keysym.scancode == SDL_SCANCODE_RETURN) {
             start_ = true;
+        }
+        if (event.key.repeat == 0 && quizChoice_ == 0) {
+            const auto key = event.key.keysym.scancode;
+            quizChoice_ = key == SDL_SCANCODE_A ? 1 : key == SDL_SCANCODE_B ? 2 : key == SDL_SCANCODE_C ? 3 : 0;
         }
         if (event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
             quit_ = true;
@@ -59,6 +65,13 @@ void SdlInput::handle(const SDL_Event& event)
         if (event.button.button == SDL_BUTTON_LEFT) {
             held_ |= InputState::fire;
             firePressed_ = true;
+            if (!relativeMouse_) {
+                aim_ = {static_cast<double>(event.button.x - arenaX),
+                        static_cast<double>(event.button.y - arenaY)};
+            }
+            if (quizChoice_ == 0) {
+                quizChoice_ = quizOptionAt(game::inputAt(aim_));
+            }
         }
         break;
     case SDL_MOUSEBUTTONUP:
@@ -67,6 +80,18 @@ void SdlInput::handle(const SDL_Event& event)
         }
         break;
     }
+}
+
+unsigned SdlInput::takeQuizChoice()
+{
+    const auto choice = quizChoice_;
+    quizChoice_ = 0;
+    return choice;
+}
+
+InputState SdlInput::snapshot() const
+{
+    return game::inputAt(aim_, held_);
 }
 
 InputState SdlInput::takeSnapshot()

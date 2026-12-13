@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/input/input_state.hpp"
+#include "common/game/quiz.hpp"
 
 #include <array>
 #include <cstddef>
@@ -30,6 +31,8 @@ struct Player {
     Vec2 direction;
     int hp = maxHp;
     int cooldown = 0;
+    bool attackBoost = false;
+    bool shield = false;
 };
 
 struct Projectile {
@@ -37,6 +40,7 @@ struct Projectile {
     Vec2 velocity;
     std::size_t owner;
     int ticksLeft;
+    int damage = 25;
 };
 
 enum class RoundStatus { ready, playing, playerOneWon, playerTwoWon, draw };
@@ -55,6 +59,8 @@ public:
     Simulation();
     void startRound();
     void step(const std::array<InputState, 2>& input);
+    void finishByHp();
+    void reward(std::size_t player, QuizReward reward);
     const GameState& state() const { return state_; }
 
 private:

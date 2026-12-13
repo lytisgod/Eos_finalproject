@@ -115,13 +115,25 @@ void drawPlayer(Painter& painter, const game::Player& player, SDL_Color color)
     }
 }
 
-void drawHealth(Painter& painter, const game::GameState& state)
+std::string_view opponentName(Opponent opponent)
+{
+    switch (opponent) {
+    case Opponent::simulated: return "P2 SIM";
+    case Opponent::remoteWaiting: return "P2 WAIT";
+    case Opponent::remoteStale: return "P2 IDLE";
+    case Opponent::remoteActive: return "P2 LIVE";
+    }
+    return "P2";
+}
+
+void drawHealth(Painter& painter, const game::GameState& state, Opponent opponent)
 {
     constexpr int width = 256;
     for (std::size_t i = 0; i < state.players.size(); ++i) {
         const auto x = i == 0 ? arenaX : canvasWidth - arenaX - width;
         const auto hp = state.players[i].hp;
-        const auto label = std::string(i == 0 ? "P1   " : "P2 SIM   ") + std::to_string(hp) + " HP";
+        const auto label = std::string(i == 0 ? "P1" : opponentName(opponent)) + "   " +
+                           std::to_string(hp) + " HP";
         painter.ink(playerColors[i]);
         painter.text(label, x, 23, 2);
         painter.ink(border);
@@ -145,7 +157,7 @@ const char* roundLabel(game::RoundStatus status)
     return "";
 }
 
-bool drawArena(SDL_Renderer* renderer, const game::GameState& state)
+bool drawArena(SDL_Renderer* renderer, const game::GameState& state, Opponent opponent, bool present, bool quizPaused)
 {
     Painter painter(renderer);
     painter.ink(backdrop);
@@ -179,9 +191,9 @@ bool drawArena(SDL_Renderer* renderer, const game::GameState& state)
     painter.clip(nullptr);
     painter.ink(border);
     painter.outline(arena);
-    drawHealth(painter, state);
+    drawHealth(painter, state, opponent);
     painter.ink(light);
-    painter.centered(roundLabel(state.status), 30, 2);
+    painter.centered(quizPaused ? "QUIZ PAUSED" : roundLabel(state.status), 30, 2);
 
     if (state.status != game::RoundStatus::playing) {
         const SDL_Rect card{314, arenaY + arena.h / 2 - 42, 332, 84};
@@ -192,16 +204,20 @@ bool drawArena(SDL_Renderer* renderer, const game::GameState& state)
         painter.ink(light);
         painter.centered(roundLabel(state.status), card.y + 17, 4);
         painter.ink(muted);
-        painter.centered(state.status == game::RoundStatus::ready ? "ENTER TO START" : "ENTER TO RESTART",
-                         card.y + 55, 2);
+        const bool needsInput = opponent == Opponent::remoteWaiting || opponent == Opponent::remoteStale;
+        const auto hint = needsInput ? "WAITING FOR P2" :
+                          state.status == game::RoundStatus::ready ? "ENTER TO START" : "ENTER TO RESTART";
+        painter.centered(hint, card.y + 55, 2);
     }
     painter.ink(muted);
-    painter.centered("WASD MOVE   MOUSE AIM   LEFT CLICK FIRE   ESC EXIT", 520, 2);
+    painter.centered(quizPaused ? "ESC EXIT" : "WASD MOVE   MOUSE AIM   LEFT CLICK FIRE   ESC EXIT", 520, 2);
 
     if (!painter.ok()) {
         return false;
     }
-    SDL_RenderPresent(renderer);
+    if (present) {
+        SDL_RenderPresent(renderer);
+    }
     return true;
 }
 

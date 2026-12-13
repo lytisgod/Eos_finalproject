@@ -1,7 +1,10 @@
 #include "host/app/fixed_step.hpp"
 #include "host/app/phase3_trace.hpp"
+#include "host/network/remote_input.hpp"
 #include "host/rendering/arena_renderer.hpp"
+#include "host/rendering/quiz_overlay.hpp"
 #include "host/rendering/sdl_input.hpp"
+#include "common/utility/udp_diagnostic.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -18,10 +21,18 @@ namespace game = eos::game;
 using Clock = std::chrono::steady_clock;
 constexpr std::int64_t nanosecondsPerSecond = 1'000'000'000;
 
+struct NetworkOptions {
+    sockaddr_in local{};
+    sockaddr_in peer{};
+};
+
 struct Options {
     int fps = 60;
     bool demo = false;
     bool verify = false;
+    bool autoStart = false;
+    std::chrono::seconds duration{0};
+    std::optional<NetworkOptions> network;
 };
 
 struct SdlLifetime {
@@ -31,6 +42,7 @@ struct SdlLifetime {
 void usage(std::ostream& output)
 {
     output << "Usage: phase3_game [--fps 30|60] [--demo | --verify]\n"
+              "       phase3_game --listen HOST_IP PEER_IP PORT [--fps 30|60] [--auto-start] [--seconds N]\n"
               "WASD moves P1. Mouse aims. Left click fires. Enter starts or restarts. Esc exits.\n"
               "Use --demo to watch the scripted match or --verify to check its replay at both frame rates.\n";
 }
@@ -43,6 +55,24 @@ bool parse(int argc, char* argv[], Options& options)
             options.demo = true;
         } else if (option == "--verify") {
             options.verify = true;
+        } else if (option == "--auto-start") {
+            options.autoStart = true;
+        } else if (option == "--listen" && i + 3 < argc && !options.network) {
+            std::uint64_t port = 0;
+            NetworkOptions addresses;
+            if (!eos::diagnostic::parseUnsigned(argv[i + 3], port) || port > 65535 ||
+                !eos::diagnostic::makeAddress(argv[i + 1], static_cast<std::uint16_t>(port), addresses.local) ||
+                !eos::diagnostic::makeAddress(argv[i + 2], 0, addresses.peer)) {
+                return false;
+            }
+            options.network = addresses;
+            i += 3;
+        } else if (option == "--seconds" && i + 1 < argc) {
+            std::uint64_t seconds = 0;
+            if (!eos::diagnostic::parseUnsigned(argv[++i], seconds) || seconds > 86400) {
+                return false;
+            }
+            options.duration = std::chrono::seconds(seconds);
         } else if (option == "--fps" && i + 1 < argc) {
             const std::string_view value = argv[++i];
             if (value != "30" && value != "60") {
@@ -53,7 +83,10 @@ bool parse(int argc, char* argv[], Options& options)
             return false;
         }
     }
-    return !(options.demo && options.verify);
+    if (options.network) {
+        return !options.demo && !options.verify;
+    }
+    return !(options.demo && options.verify) && !options.autoStart && options.duration.count() == 0;
 }
 
 bool samePoint(game::Vec2 a, game::Vec2 b)
@@ -132,26 +165,75 @@ int verifyReplay(SDL_Renderer* renderer)
     return 0;
 }
 
+eos::protocol::Stage stageFor(game::RoundStatus status)
+{
+    if (status == game::RoundStatus::ready) {
+        return eos::protocol::Stage::lobby;
+    }
+    return status == game::RoundStatus::playing ? eos::protocol::Stage::playing : eos::protocol::Stage::roundOver;
+}
+
+void reportRound(const game::GameState& state)
+{
+    std::cout << "round_result=" << roundLabel(state.status) << " ticks=" << state.roundTick
+              << " p1_hp=" << state.players[0].hp << " p2_hp=" << state.players[1].hp << std::endl;
+}
+
+void acceptQuiz(game::QuizMatch& quiz, game::Simulation& simulation, unsigned player,
+                unsigned choice, Clock::time_point now)
+{
+    if (choice == 0 || !quiz.prompt()) {
+        return;
+    }
+    const auto id = quiz.prompt()->id;
+    if (const auto reward = quiz.answer(player, id, choice, now)) {
+        simulation.reward(player, *reward);
+        std::cout << "quiz_answer id=" << id << " player=" << player + 1 << " choice=" << choice
+                  << " correct=" << quiz.result()->correct << " tick=" << simulation.state().roundTick
+                  << std::endl;
+    }
+}
+
 int play(SDL_Renderer* renderer, const Options& options)
 {
-    const bool relative = !options.demo && SDL_SetRelativeMouseMode(SDL_TRUE) == 0;
+    const bool relative = !options.demo && !options.autoStart && SDL_SetRelativeMouseMode(SDL_TRUE) == 0;
+    std::optional<RemoteInput> remote;
+    if (options.network) {
+        remote.emplace(options.network->local, options.network->peer.sin_addr);
+    }
     std::cout << "p1_input=" << (options.demo ? "scripted" : relative ? "relative_mouse" : "absolute_mouse")
-              << " p2_input=scripted\n" << std::flush;
+              << " p2_input=" << (remote ? "udp" : "scripted") << '\n' << std::flush;
     SdlInput input(relative);
     game::Simulation simulation;
+    game::QuizMatch quiz;
+    QuizOverlay overlay(renderer);
+    if (!overlay.valid()) {
+        std::cerr << "Quiz font initialization failed: " << SDL_GetError() << '\n';
+        return 1;
+    }
     if (options.demo) {
         simulation.startRound();
     }
     // Initialize the display resources before measuring elapsed gameplay time.
-    if (!drawArena(renderer, simulation.state())) {
+    if (!drawArena(renderer, simulation.state(), remote ? Opponent::remoteWaiting : Opponent::simulated)) {
         std::cerr << "Arena rendering failed: " << SDL_GetError() << '\n';
         return 1;
+    }
+    if (remote) {
+        std::cout << "network_listening port=" << remote->port() << std::endl;
     }
     FixedStep scheduler;
     const auto period = std::chrono::nanoseconds(nanosecondsPerSecond / options.fps);
     auto previous = Clock::now();
+    if (options.demo) {
+        quiz.start(previous);
+    }
     auto nextFrame = previous + period;
     std::uint64_t dropped = 0;
+    std::uint64_t roundId = 0;
+    std::array<bool, 2> waitForFireRelease{};
+    bool autoStart = options.autoStart;
+    const auto stopAt = options.duration.count() > 0 ? previous + options.duration : Clock::time_point::max();
 
     for (;;) {
         SDL_Event event;
@@ -162,10 +244,55 @@ int play(SDL_Renderer* renderer, const Options& options)
             break;
         }
         const auto now = Clock::now();
-        if (input.takeStartRequest() && simulation.state().status != game::RoundStatus::playing) {
+        if (now >= stopAt) {
+            break;
+        }
+        auto opponent = Opponent::simulated;
+        bool canStart = true;
+        const auto localChoice = input.takeQuizChoice();
+        const bool previousPrompt = static_cast<bool>(quiz.prompt());
+        if (quiz.update(now)) {
+            simulation.finishByHp();
+            reportRound(simulation.state());
+            std::cout << "match_time_limit=100" << std::endl;
+        }
+        const bool paused = previousPrompt || quiz.prompt().has_value();
+        if (quiz.prompt() && !previousPrompt) {
+            std::cout << "quiz_started id=" << quiz.prompt()->id << " bank_index=" << quiz.prompt()->index + 1
+                      << " elapsed=" << 100 - quiz.secondsLeft(now) << " tick=" << simulation.state().roundTick
+                      << std::endl;
+        }
+        if (previousPrompt) {
+            acceptQuiz(quiz, simulation, 0, localChoice, now);
+        }
+        if (remote) {
+            const auto choice = remote->service(now, roundId, stageFor(simulation.state().status),
+                                                quiz.prompt() ? quiz.prompt()->id : 0,
+                                                quiz.acceptsAnswers(now));
+            acceptQuiz(quiz, simulation, 1, choice, now);
+            const auto status = remote->status(now);
+            canStart = status == RemoteStatus::active;
+            opponent = canStart ? Opponent::remoteActive :
+                       status == RemoteStatus::stale ? Opponent::remoteStale : Opponent::remoteWaiting;
+        }
+        const bool start = input.takeStartRequest() || autoStart;
+        if (start && canStart && simulation.state().status != game::RoundStatus::playing) {
             // Discard clicks queued before this round while preserving the current held keys and aim.
             input.takeSnapshot();
             simulation.startRound();
+            quiz.start(now);
+            scheduler = FixedStep{};
+            previous = now;
+            ++roundId;
+            autoStart = false;
+            waitForFireRelease = {};
+        }
+        if (paused) {
+            input.takeSnapshot();
+            if (previousPrompt && !quiz.prompt()) {
+                waitForFireRelease[0] = (input.snapshot().buttons & eos::InputState::fire) != 0;
+                waitForFireRelease[1] = remote && (remote->snapshot(now).buttons & eos::InputState::fire) != 0;
+            }
             scheduler = FixedStep{};
             previous = now;
         }
@@ -179,23 +306,37 @@ int play(SDL_Renderer* renderer, const Options& options)
                 break;
             }
             const auto tick = simulation.state().roundTick;
-            const auto playerOne = options.demo ? scriptedPlayerOne(tick) : input.takeSnapshot();
-            simulation.step({playerOne, scriptedOpponent(tick)});
+            std::array inputs{options.demo ? scriptedPlayerOne(tick) : input.takeSnapshot(),
+                              remote ? remote->snapshot(Clock::now()) : scriptedOpponent(tick)};
+            for (std::size_t player = 0; player < inputs.size(); ++player) {
+                waitForFireRelease[player] = waitForFireRelease[player] &&
+                                             (inputs[player].buttons & eos::InputState::fire) != 0;
+                if (waitForFireRelease[player]) {
+                    inputs[player].buttons &= ~eos::InputState::fire;
+                }
+            }
+            simulation.step(inputs);
             if (simulation.state().status != game::RoundStatus::playing) {
-                const auto& state = simulation.state();
-                std::cout << "round_result=" << roundLabel(state.status) << " ticks=" << state.roundTick
-                          << " p1_hp=" << state.players[0].hp << " p2_hp=" << state.players[1].hp << '\n'
-                          << std::flush;
+                quiz.finish();
+                reportRound(simulation.state());
             }
         }
         if (now >= nextFrame) {
-            if (!drawArena(renderer, simulation.state())) {
+            const auto p2 = remote ? remote->snapshot(now) : scriptedOpponent(simulation.state().roundTick);
+            if (!drawArena(renderer, simulation.state(), opponent, false, quiz.prompt().has_value()) ||
+                !overlay.draw(quiz, simulation.state(), input.snapshot(), p2, now)) {
                 std::cerr << "Arena rendering failed: " << SDL_GetError() << '\n';
                 return 1;
             }
+            SDL_RenderPresent(renderer);
             nextFrame += period * ((now - nextFrame) / period + 1);
         }
         std::this_thread::sleep_until(std::min(nextFrame, now + scheduler.untilNextTick()));
+    }
+    if (remote) {
+        const auto& p2 = simulation.state().players[1];
+        std::cout << "remote_player x=" << p2.position.x << " y=" << p2.position.y << " hp=" << p2.hp << '\n';
+        remote->printSummary(std::cout);
     }
     std::cout << "dropped_tick_slots=" << dropped << '\n';
     return 0;
@@ -220,7 +361,7 @@ int main(int argc, char* argv[])
     }
     const SdlLifetime sdl;
     const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("Phase 3 | Signal Arena", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        SDL_CreateWindow("Signal Arena", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                          canvasWidth, canvasHeight, options.verify ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE),
         SDL_DestroyWindow);
     if (!window) {
@@ -240,5 +381,10 @@ int main(int argc, char* argv[])
     if (SDL_GetRendererInfo(renderer.get(), &info) == 0 && info.name) {
         std::cout << "renderer=" << info.name << " video_driver=" << SDL_GetCurrentVideoDriver() << '\n';
     }
-    return options.verify ? verifyReplay(renderer.get()) : play(renderer.get(), options);
+    try {
+        return options.verify ? verifyReplay(renderer.get()) : play(renderer.get(), options);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

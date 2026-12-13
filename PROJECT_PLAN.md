@@ -6,16 +6,18 @@
 
 | 狀態 | 內容 |
 | --- | --- |
-| 已確認的部署需求 | 兩台不同型號的 Raspberry Pi 以 Ethernet IPv4 直連。Host 接唯一的 HDMI 螢幕，兩台各接一組 USB 鍵盤與滑鼠。兩人共用畫面，遊戲通訊只需兩板和直連網路，無 PC Server、Internet 或 Router 依賴。 |
+| 已確認的部署需求 | 兩台 Raspberry Pi 3 Model B 以 Ethernet IPv4 直連。Host 接唯一的 HDMI 螢幕，兩台各接一組 USB 鍵盤與滑鼠。兩人共用畫面，遊戲通訊只需兩板和直連網路，無 PC Server、Internet 或 Router 依賴。 |
 | 已確認的技術與邊界 | C++17、CMake、POSIX UDP、Host SDL2 事件與渲染、Client Linux evdev、`std::thread` 與 `std::mutex`。Host 管理所有正式遊戲狀態。Raspberry Pi OS 以 64-bit 為目標，依型號核實支援。單元、整合及實機驗收皆須納入。 |
 | 已確認的玩法 | 兩人同時 WASD 移動、獨立瞄準、左鍵射擊；子彈、碰撞、HP、傷害、死亡、勝負、開始與重開；限時答題與攻擊或護盾強化。畫面呈現雙方角色、準星及 HP，初期以幾何圖形為主。 |
 | 已確認的研究需求 | 可切換三種 Queue 同步模式，比較 30／60／120 Hz 輸入、封包受損、遊戲迴圈與跨板效能。保留可重現工作負載、原始 CSV、重複試驗及圖表。兩台機器的 `steady_clock` 僅提供各自時間域內的時間差。 |
 | 規劃假設，等待實機驗證 | 可用的 Ethernet 介面、SDL2 影像與相對滑鼠、headless evdev 權限及穩定供電。初值為邏輯 60 Hz、渲染上限 60 FPS、輸入預設 60 Hz、輸入失效 250 ms、Session 失效 2 s。所有初值需在 Phase 0 或對應功能階段檢核。 |
 | 必須量測 | 兩台板的 Host 適任程度、各輸入頻率的尾端延遲與 CPU 成本、Queue 模式在不同負載下的排序、SDL present 的阻塞時間、可靠性與延遲的取捨。 |
 
-Phase 0 先建立每台板的盤點表，包含型號與 revision、CPU／核心、架構、RAM、OS image 與核心版本、編譯器／CMake／SDL2 版本、Ethernet 介面與實際協商速率、USB／HDMI、顯示驅動、電源與散熱。先比較兩台的同版 C++ 短時工作負載及 SDL2 視窗／輸入 smoke test，暫定 Host，於 Phase 9 以實際雙機負載複驗。可用 `lscpu`、`uname -m`、`getconf LONG_BIT`、`/etc/os-release`、`free -h`、`ip link`、`ethtool`、`lsusb` 與 `sdl2-config --version` 留存資訊。若型號缺少原生 RJ45，先驗證 USB Ethernet 是否可用。若 64-bit 不受支援，記錄硬體限制，於 Phase 0 確認可接受的 OS 或板型選擇。 [Raspberry Pi 硬體文件](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html) · [Raspberry Pi OS 相容型號](https://www.raspberrypi.com/software/operating-systems/)
+Phase 0 先建立每台板的盤點表，包含型號與 revision、CPU／核心、架構、RAM、OS image 與核心版本、編譯器／CMake／SDL2 版本、Ethernet 介面與實際協商速率、USB／HDMI、顯示驅動、電源與散熱。先比較兩台的同版 C++ 短時工作負載及 SDL2 視窗／輸入 smoke test，暫定 Host，於 Phase 9 以實際雙機負載複驗。可用 `lscpu`、`uname -m`、`getconf LONG_BIT`、`/etc/os-release`、`free -h`、`ip link`、`ethtool`、`lsusb` 與 `sdl2-config --version` 留存資訊。3B 具備內建 100 Mb/s Ethernet 並支援 Raspberry Pi OS 64-bit，仍需檢查各自已安裝的 OS 與實際協商結果。 [Raspberry Pi 3B 規格](https://www.raspberrypi.com/products/raspberry-pi-3-model-b/) · [Raspberry Pi OS 相容型號](https://www.raspberrypi.com/software/operating-systems/)
 
 ## 2. 硬體連線
+
+[兩台 Raspberry Pi 3B 的逐步直連指南](docs/architecture/ethernet-direct.md)
 
 ```mermaid
 flowchart LR
@@ -25,7 +27,7 @@ flowchart LR
     H -->|"HDMI"| D["唯一螢幕<br/>P1 與 P2 共用"]
 ```
 
-`192.168.77.0/30` 與 Host UDP `47000` 為規劃預設，啟用前檢查子網衝突並允許設定。直連介面只需同子網的 route，該 profile 不設 gateway 或 DNS。先確認兩端的 link、介面址與 `ip route get <peer>`，再以綁定直連來源的雙向 ping、SSH 與 UDP 診斷驗證。Phase 1 驗收可停用其他上網路徑重測，並確認重開機後靜態 profile 生效。持久設定依實際管理工具操作，使用 NetworkManager 的映像以 `nmcli` 管理。 [Raspberry Pi 網路設定文件](https://www.raspberrypi.com/documentation/computers/configuration.html) · [Raspberry Pi OS 網路遷移指南](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-006519-WP-1-Transitioning%20from%20Bullseye%20to%20Bookworm.pdf)
+`192.168.77.0/30` 與 Host UDP `47000` 為規劃預設，啟用前檢查子網衝突並允許設定。直連介面只需同子網的 route，該 profile 的 gateway 與 DNS 留空。Phase 1 確認兩端的 link、介面址與 `ip route get <peer>`，再以綁定直連來源的雙向 ping 和 SSH 驗證，並確認重開機後靜態 profile 生效。Phase 2 驗證 UDP。持久設定依實際管理工具操作，使用 NetworkManager 的映像以 `nmcli` 管理。 [Raspberry Pi 網路設定文件](https://www.raspberrypi.com/documentation/computers/configuration.html) · [Raspberry Pi OS 網路遷移指南](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-006519-WP-1-Transitioning%20from%20Bullseye%20to%20Bookworm.pdf)
 
 ## 3. Host 與 Client 軟體架構
 
@@ -275,7 +277,7 @@ CMake 讓兩端共用 `protocol`、`input` 及 Linux FD 工具。Host 與測試�
 | B UDP Input Rate | 30／60／120 Hz，固定 tick、render、Queue 模式與 seed，重播同一連續控制軌跡。記錄發送 timer slip 和合併項目。 | 比較實際 packet rate、收包缺失、receiver CPU、Client 輸入至發送時間、Host 收包至套用時間、tick overrun 與輸入變化被看見的比例。判斷增頻是否縮短等待或提高輸入重現度。 |
 | C Packet Loss | 基準 0%、1%、5%、10% loss；另設延遲 20 ms 加 5 ms jitter、含 delay 的 10% reorder，以及雙向 5% loss 的 ACK 情境。用各 Pi 的專用 Ethernet egress 控制資料與回覆方向，保存 `tc -s qdisc`、版本、方向及參數；可設 seed 時記錄 seed，功能驗收另用 deterministic fault schedule。 | 相同腳本比單發與 ACK 重傳，分辨觸發、規則拒絕、入列、套用、確認。報唯一套用率、重複套用數、結果未知率、延遲分布。以固定 WASD／hold trace 檢查丟包期間的位移、釋放反應與 blackout timeout。 |
 | D Game Loop Stability | 比較 idle、固定高彈量、網路 burst 及組合壓力；固定場景、解析度與種子，分組比較 30／60 FPS。可另設單一受控長 frame 蒐集補步行為。 | 比較 tick duration、lateness、jitter、missed slots、FPS、frame time、present time、CPU 與溫度。檢查 30／60 FPS 的 tick-indexed trace 是否形成相同結果。 |
-| E Cross-Pi | 同一軟體版本和 trace，讓兩台板輪流做 Host，將同一 HDMI 螢幕與設定移給當次 Host。固定電源／散熱條件或記錄差異，另跑各板同一 host-only 固定模擬 trace 並記錄 client-only 發送負載。 | 比較每角色 CPU、FPS、tick 穩定性、尾端延遲與掉包。互換無法執行時保留可做的局部對照，報告缺失條件及角色和板型混雜的限制。 |
+| E 兩台 3B 角色互換 | 同一軟體版本和 trace，讓兩台同型號 3B 輪流做 Host，將同一 HDMI 螢幕與設定移給當次 Host。固定電源／散熱條件或記錄差異，另跑各板同一 host-only 固定模擬 trace 並記錄 client-only 發送負載。 | 比較每角色 CPU、FPS、tick 穩定性、尾端延遲與掉包。結論適用於兩台 3B 的角色與實體設備差異。跨型號比較仍需另一型號的資料。 |
 
 netem 規則於專用連線施加，run 結束回復基準並保存統計。相同 seed 有助重跑；啟用重傳會改變封包時序與數量，netem 的隨機決策可能落到不同的 datagram。對照指定事件應用程式的 deterministic fault schedule 可直接驗證相同情境。 [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html)
 
@@ -287,11 +289,11 @@ netem 規則於專用連線施加，run 結束回復基準並保存統計。相�
 
 | 風險 | 影響 | 緩解與驗證 |
 | --- | --- | --- |
-| 型號、OS 架構、Ethernet 或 SDL2 backend 未知 | 阻礙建置、連線或顯示 | Phase 0 確認 board revision、OS、link、SDL renderer、畫面與相對滑鼠。相對模式不可用時，評估在視窗內用 SDL 絕對滑鼠映射 P1 準星。 |
+| 板子 revision、OS 架構、Ethernet 或 SDL2 backend 待驗證 | 阻礙建置、連線或顯示 | Phase 0 確認 board revision、OS、link、SDL renderer、畫面與相對滑鼠。相對模式不可用時，評估在視窗內用 SDL 絕對滑鼠映射 P1 準星。 |
 | evdev 權限、USB 重新編號、設備拔除或 `SYN_DROPPED` | Headless 輸入消失或卡鍵 | 穩定裝置選擇及限縮讀取權限。驗證無登入開機、鍵按住拔除、重插及事件同步恢復。 |
 | 網路抖動、切換網線與舊封包 | 卡移動、遲到操作或 Session 錯配 | 最新 snapshot、接收端 stale timeout、固定 peer 與 Session epoch。Phase 5／8 用實體拔線、舊封包重播與雙向受損驗證。 |
 | 事件重試、過期及 ACK 遺失 | 重複套用、事件結果未知或隔回合誤用 | 用單調 ID、Host 終結紀錄與 round／question context。以已套用後丟 ACK、持續拒收入列及過期答題驗證。 |
 | Queue contention、長 frame 或突發負載 | 掉 tick、延遲增加或容量耗盡 | 限制容量、補步上限及子彈生命週期，調整渲染預算。記錄 producer wait、queue overflow、present time 並用等負載比較三模式。 |
 | Mermaid／玩法文件與實作規格漂移 | 階段驗收和實驗資料無法互相解釋 | 以 wire test vectors、tick replay、相同的事件紀錄欄位對應文件與測試。各 Phase 留下實際使用的參數和版本。 |
-| 溫度、降頻、螢幕設定與不同板型交互作用 | 跨板結果混雜 | 規範暖機、設定與試驗順序，記錄狀態並完成角色互換或明確註記無法互換的範圍。 |
+| 溫度、降頻、螢幕設定與個別板況差異 | 兩板比較結果混雜 | 規範暖機、設定與試驗順序，記錄狀態並完成角色互換或明確註記無法互換的範圍。 |
 | 量測本身消耗 CPU 或跨時鐘誤判 | 推論偏差 | 限制熱路徑記錄負擔，比較開關 instrumentation，使用本機延遲、RTT 及可核對的計數。 |

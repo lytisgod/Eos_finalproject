@@ -9,3 +9,9 @@ sudo nmcli connection up id eos-direct ifname "$IFACE"ls
 ip -br -4 addr show dev "$IFACE"
 ip -4 route get "$PEER_IP" from "$LOCAL_IP"
 ping -I "$LOCAL_IP" -c 4 "$PEER_IP"
+
+cd ~/EOS_final_project
+cmake -S . -B build-headless -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=OFF
+cmake --build build-headless
+(cd build-headless && ctest --output-on-failure)
+./build-headless/cpp_smoke

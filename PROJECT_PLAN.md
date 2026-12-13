@@ -21,13 +21,13 @@ Phase 0 先建立每台板的盤點表，包含型號與 revision、CPU／核心
 
 ```mermaid
 flowchart LR
-    P1["P1 USB 鍵盤與滑鼠"] -->|"USB"| H["Raspberry Pi 1<br/>Host 與 Game Server<br/>192.168.77.1/30"]
-    P2["P2 USB 鍵盤與滑鼠"] -->|"USB"| C["Raspberry Pi 2<br/>Headless Client<br/>192.168.77.2/30"]
+    P1["P1 USB 鍵盤與滑鼠"] -->|"USB"| H["Raspberry Pi 1<br/>Host 與 Game Server<br/>192.168.77.2/30"]
+    P2["P2 USB 鍵盤與滑鼠"] -->|"USB"| C["Raspberry Pi 2<br/>Headless Client，lyt<br/>192.168.77.1/30"]
     C <-->|"Ethernet 直連，UDP IPv4"| H
     H -->|"HDMI"| D["唯一螢幕<br/>P1 與 P2 共用"]
 ```
 
-`192.168.77.0/30` 與 Host UDP `47000` 為規劃預設，啟用前檢查子網衝突並允許設定。直連介面只需同子網的 route，該 profile 的 gateway 與 DNS 留空。Phase 1 確認兩端的 link、介面址與 `ip route get <peer>`，再以綁定直連來源的雙向 ping 和 SSH 驗證，並確認重開機後靜態 profile 生效。Phase 2 驗證 UDP。持久設定依實際管理工具操作，使用 NetworkManager 的映像以 `nmcli` 管理。 [Raspberry Pi 網路設定文件](https://www.raspberrypi.com/documentation/computers/configuration.html) · [Raspberry Pi OS 網路遷移指南](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-006519-WP-1-Transitioning%20from%20Bullseye%20to%20Bookworm.pdf)
+直連網段為 `192.168.77.0/30`。遊戲 Client `lyt`（`192.168.77.1`）將 UDP 封包送至 Host `192.168.77.2:47000`，埠號採規劃預設。直連介面只需同子網的 route，該 profile 的 gateway 與 DNS 留空。Phase 1 確認兩端的 link、介面址與 `ip route get <peer>`，再以綁定直連來源的雙向 ping 和 SSH 驗證，並確認重開機後靜態 profile 生效。Phase 2 驗證 UDP。持久設定依實際管理工具操作，使用 NetworkManager 的映像以 `nmcli` 管理。 [Raspberry Pi 網路設定文件](https://www.raspberrypi.com/documentation/computers/configuration.html) · [Raspberry Pi OS 網路遷移指南](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-006519-WP-1-Transitioning%20from%20Bullseye%20to%20Bookworm.pdf)
 
 ## 3. Host 與 Client 軟體架構
 

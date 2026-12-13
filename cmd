@@ -44,3 +44,16 @@ c++ -std=c++17 -O2 -I. \
 ./build/phase5_client 192.168.77.1 192.168.77.2 47000 \
   --keyboard /dev/input/by-id/usb-CX_2.4G_Wireless_Receiver-event-kbd \
   --mouse /dev/input/by-id/usb-Logitech_USB_Receiver-if02-event-mouse
+
+
+
+  reboot cmd :
+   host : 
+cd ~/EOS_final_project &&
+./build/phase3_game --listen 192.168.77.2 192.168.77.1 47000
+
+p2 : 
+cd ~/EOS_final_project &&
+./build/phase5_client 192.168.77.1 192.168.77.2 47000 \
+  --keyboard /dev/input/by-id/usb-CX_2.4G_Wireless_Receiver-event-kbd \
+  --mouse /dev/input/by-id/usb-Logitech_USB_Receiver-if02-event-mouse

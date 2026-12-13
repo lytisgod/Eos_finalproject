@@ -22,3 +22,25 @@ cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=ON
 cmake --build build-host
 (cd build-host && ctest --output-on-failure)
 ./build-host/sdl2_smoke
+
+Host : 
+cd ~/eos-phase7
+ssh lyt@192.168.77.1 'mkdir -p ~/eos-phase7'
+scp -r CMakeLists.txt README.md PROJECT_PLAN.md common host client tests scripts docs \
+  lyt@192.168.77.1:~/eos-phase7/
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=ON
+cmake --build build --parallel 2 --target phase3_game
+./build/phase3_game --listen 192.168.77.2 192.168.77.1 47000
+
+P2 : 
+cd ~/eos-phase7
+mkdir -p build
+c++ -std=c++17 -O2 -I. \
+  common/protocol/input_packet.cpp common/protocol/session_transport.cpp \
+  client/input/evdev_state.cpp client/input/evdev_devices.cpp client/input/evdev_input.cpp \
+  client/network/phase5_client.cpp -o build/phase5_client
+
+./build/phase5_client 192.168.77.1 192.168.77.2 47000 \
+  --keyboard /dev/input/by-id/usb-CX_2.4G_Wireless_Receiver-event-kbd \
+  --mouse /dev/input/by-id/usb-Logitech_USB_Receiver-if02-event-mouse

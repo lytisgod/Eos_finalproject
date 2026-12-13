@@ -96,6 +96,25 @@ void drawCrosshair(Painter& painter, game::Vec2 aim, int gap, int extent)
     painter.line(x, y + gap, x, y + extent);
 }
 
+void drawProjectile(Painter& painter, const game::Projectile& projectile)
+{
+    const auto axis = projectile.longitudinalOffset();
+    const auto center = projectile.position;
+    const game::Vec2 tail{center.x - axis.x, center.y - axis.y};
+    const game::Vec2 tip{center.x + axis.x, center.y + axis.y};
+    const game::Vec2 normal{-axis.y / game::projectileHalfLength, axis.x / game::projectileHalfLength};
+    constexpr auto radius = static_cast<int>(game::projectileRadius);
+    painter.ink(playerColors[projectile.owner]);
+    for (int row = -radius; row <= radius; ++row) {
+        const auto dx = normal.x * row;
+        const auto dy = normal.y * row;
+        painter.line(screenX(tail.x + dx), screenY(tail.y + dy),
+                     screenX(tip.x + dx), screenY(tip.y + dy));
+    }
+    painter.disc(screenX(tail.x), screenY(tail.y), radius);
+    painter.disc(screenX(tip.x), screenY(tip.y), radius);
+}
+
 void drawPlayer(Painter& painter, const game::Player& player, SDL_Color color)
 {
     const auto x = screenX(player.position.x);
@@ -177,9 +196,7 @@ bool drawArena(SDL_Renderer* renderer, const game::GameState& state, Opponent op
     painter.ink(border);
     painter.line(canvasWidth / 2, arenaY, canvasWidth / 2, arenaY + arena.h);
     for (const auto& projectile : state.projectiles) {
-        painter.ink(playerColors[projectile.owner]);
-        painter.disc(screenX(projectile.position.x), screenY(projectile.position.y),
-                     static_cast<int>(game::projectileRadius));
+        drawProjectile(painter, projectile);
     }
     for (std::size_t i = 0; i < state.players.size(); ++i) {
         drawPlayer(painter, state.players[i], playerColors[i]);

@@ -44,7 +44,7 @@ def check(host, client):
         directory = Path(temporary)
         host_process, host_log = start(
             stack, directory, "host",
-            [host, "--listen", "127.0.0.1", "127.0.0.2", "0", "--fps", "30", "--auto-start", "--seconds", "11"],
+            [host, "--listen", "127.0.0.1", "127.0.0.2", "0", "--fps", "30", "--auto-start", "--seconds", "8"],
         )
         port = wait_log(host_log, r"network_listening port=(\d+)", 4)[1]
         client_command = [client, "127.0.0.2", "127.0.0.1", port, "--scripted"]
@@ -59,11 +59,13 @@ def check(host, client):
         second_id = wait_log(second_log, r"client_session=connected id=(\d+)", 2)[1]
         if first_id == second_id:
             raise AssertionError("Client restart reused the expired Session ID")
-        wait_log(host_log, r"round_result=P2 WINS .*p1_hp=0", 3)
-        stop(host_process)
-        result = wait_log(host_log, r"remote_player x=([\d.]+)", 1)
+        if host_process.wait(timeout=8) != 0:
+            raise AssertionError(f"Host did not exit cleanly:\n{host_log.read_text()}")
+        result = wait_log(host_log, r"remote_player x=([\d.]+) y=[\d.]+ hp=100 p1_hp=(\d+)\b", 1)
         if not float(result[1]) < 720:
             raise AssertionError("remote input did not move P2 from its spawn")
+        if int(result[2]) not in (70, 80):
+            raise AssertionError("remote shots did not deal 10 HP at the expected cadence")
         wait_log(host_log, r"remote_summary connections=2\b", 1)
         wait_log(second_log, rf"client_session=expired id={second_id}\b", 3)
         stop(second)

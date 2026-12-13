@@ -157,7 +157,7 @@ int verifyReplay(SDL_Renderer* renderer)
 {
     const auto slow = replay(renderer, 30);
     const auto fast = replay(renderer, 60);
-    if (!slow || !fast || slow->status != game::RoundStatus::playerOneWon || !sameState(*slow, *fast)) {
+    if (!slow || !fast || !sameState(*slow, *fast)) {
         std::cerr << "replay_status=FAIL\n";
         return 1;
     }
@@ -187,10 +187,15 @@ void acceptQuiz(game::QuizMatch& quiz, game::Simulation& simulation, unsigned pl
     }
     const auto id = quiz.prompt()->id;
     if (const auto reward = quiz.answer(player, id, choice, now)) {
-        simulation.reward(player, *reward);
+        simulation.applyQuizAnswer(player, *reward);
+        const auto& state = simulation.state();
         std::cout << "quiz_answer id=" << id << " player=" << player + 1 << " choice=" << choice
-                  << " correct=" << quiz.result()->correct << " tick=" << simulation.state().roundTick
-                  << std::endl;
+                  << " correct=" << quiz.result()->correct << " tick=" << state.roundTick
+                  << " p1_hp=" << state.players[0].hp << " p2_hp=" << state.players[1].hp << std::endl;
+        if (state.status != game::RoundStatus::playing) {
+            quiz.finish();
+            reportRound(state);
+        }
     }
 }
 
@@ -334,8 +339,10 @@ int play(SDL_Renderer* renderer, const Options& options)
         std::this_thread::sleep_until(std::min(nextFrame, now + scheduler.untilNextTick()));
     }
     if (remote) {
-        const auto& p2 = simulation.state().players[1];
-        std::cout << "remote_player x=" << p2.position.x << " y=" << p2.position.y << " hp=" << p2.hp << '\n';
+        const auto& players = simulation.state().players;
+        const auto& p2 = players[1];
+        std::cout << "remote_player x=" << p2.position.x << " y=" << p2.position.y << " hp=" << p2.hp
+                  << " p1_hp=" << players[0].hp << '\n';
         remote->printSummary(std::cout);
     }
     std::cout << "dropped_tick_slots=" << dropped << '\n';

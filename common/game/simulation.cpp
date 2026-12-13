@@ -10,8 +10,8 @@ constexpr double inputMaximum = 65535.0;
 constexpr double movementPerTick = 222.0 / ticksPerSecond;
 constexpr double projectileSpeedPerTick = 840.0 / ticksPerSecond;
 constexpr int projectileLifetime = 90;
-constexpr int shotInterval = 12;
-constexpr int damage = 25;
+constexpr int shotInterval = 3 * ticksPerSecond;
+constexpr int wrongAnswerDamage = 10;
 
 Vec2 operator+(Vec2 a, Vec2 b) { return {a.x + b.x, a.y + b.y}; }
 Vec2 operator-(Vec2 a, Vec2 b) { return {a.x - b.x, a.y - b.y}; }
@@ -62,6 +62,11 @@ bool hitPlayer(Vec2 start, Vec2 end, Vec2 target)
 
 }  // namespace
 
+Vec2 Projectile::longitudinalOffset() const
+{
+    return velocity * (projectileHalfLength / projectileSpeedPerTick);
+}
+
 InputState inputAt(Vec2 target, std::uint8_t buttons)
 {
     const auto x = std::lround(std::clamp(target.x / arenaWidth, 0.0, 1.0) * inputMaximum);
@@ -93,14 +98,25 @@ void Simulation::finishByHp()
     }
 }
 
-void Simulation::reward(std::size_t player, QuizReward reward)
+void Simulation::applyQuizAnswer(std::size_t player, QuizReward reward)
 {
-    if (state_.status == RoundStatus::playing && player < state_.players.size()) {
-        if (reward == QuizReward::attack) {
-            state_.players[player].attackBoost = true;
-        } else if (reward == QuizReward::shield) {
-            state_.players[player].shield = true;
+    if (state_.status != RoundStatus::playing || player >= state_.players.size()) {
+        return;
+    }
+    auto& answering = state_.players[player];
+    switch (reward) {
+    case QuizReward::attack:
+        answering.attackBoost = true;
+        break;
+    case QuizReward::shield:
+        answering.shield = true;
+        break;
+    case QuizReward::none:
+        answering.hp = std::max(0, answering.hp - wrongAnswerDamage);
+        if (answering.hp == 0) {
+            finishByHp();
         }
+        break;
     }
 }
 
@@ -119,7 +135,7 @@ void Simulation::step(const std::array<InputState, 2>& input)
         if (player.cooldown == 0 && (input[i].buttons & InputState::fire)) {
             state_.projectiles.push_back(
                 {player.position, player.direction * projectileSpeedPerTick, i, projectileLifetime,
-                 player.attackBoost ? 2 * damage : damage});
+                 player.attackBoost ? 2 * projectileDamage : projectileDamage});
             player.attackBoost = false;
             player.cooldown = shotInterval;
         }
@@ -129,8 +145,9 @@ void Simulation::step(const std::array<InputState, 2>& input)
     auto& projectiles = state_.projectiles;
     const auto expired = std::remove_if(projectiles.begin(), projectiles.end(), [&](Projectile& projectile) {
         const auto next = projectile.position + projectile.velocity;
+        const auto offset = projectile.longitudinalOffset();
         const auto target = 1 - projectile.owner;
-        if (hitPlayer(projectile.position, next, state_.players[target].position)) {
+        if (hitPlayer(projectile.position - offset, next + offset, state_.players[target].position)) {
             if (state_.players[target].shield) {
                 state_.players[target].shield = false;
             } else {

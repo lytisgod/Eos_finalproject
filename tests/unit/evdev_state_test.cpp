@@ -111,16 +111,27 @@ bool droppedReport()
 bool quizControls()
 {
     EvdevState state;
-    event(state, keyboard, EV_KEY, KEY_B, 1);
+    event(state, keyboard, EV_KEY, KEY_2, 1);
     if (!check(state.takeQuizChoice() == 0, "answer should wait for a complete evdev report")) {
         return false;
     }
     event(state, keyboard, EV_SYN, SYN_REPORT);
-    if (!check(state.takeQuizChoice() == 2 && state.takeQuizChoice() == 0,
-               "B should submit one answer without changing movement")) {
+    if (!check(state.takeQuizChoice() == 2 && state.takeQuizChoice() == 0 && state.snapshot().buttons == 0,
+               "2 should submit one answer without changing movement")) {
         return false;
     }
-    event(state, keyboard, EV_KEY, KEY_C, 2);
+    event(state, keyboard, EV_KEY, KEY_A, 1);
+    event(state, keyboard, EV_SYN, SYN_REPORT);
+    if (!check(state.takeQuizChoice() == 0 && state.snapshot().buttons == eos::InputState::left,
+               "A should still move left without submitting an answer")) {
+        return false;
+    }
+    event(state, keyboard, EV_KEY, KEY_KP3, 1);
+    event(state, keyboard, EV_SYN, SYN_REPORT);
+    if (!check(state.takeQuizChoice() == 3, "keypad 3 should submit choice 3")) {
+        return false;
+    }
+    event(state, keyboard, EV_KEY, KEY_KP3, 2);
     event(state, keyboard, EV_SYN, SYN_REPORT);
     event(state, mouse, EV_REL, REL_X, eos::QuizLayout::optionX + 8 - eos::aimWidth / 2);
     event(state, mouse, EV_REL, REL_Y, eos::QuizLayout::optionY + 8 - eos::aimHeight / 2);

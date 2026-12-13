@@ -16,6 +16,8 @@ inline constexpr int maxHp = 100;
 inline constexpr int ticksPerSecond = 60;
 inline constexpr double playerRadius = 17;
 inline constexpr double projectileRadius = 4;
+inline constexpr double projectileHalfLength = 10;
+inline constexpr int projectileDamage = 10;
 inline constexpr double spawnY = arenaHeight / 2.0;
 inline constexpr double leftSpawnX = 144;
 inline constexpr double rightSpawnX = arenaWidth - leftSpawnX;
@@ -40,7 +42,9 @@ struct Projectile {
     Vec2 velocity;
     std::size_t owner;
     int ticksLeft;
-    int damage = 25;
+    int damage = projectileDamage;
+
+    Vec2 longitudinalOffset() const;
 };
 
 enum class RoundStatus { ready, playing, playerOneWon, playerTwoWon, draw };
@@ -60,7 +64,7 @@ public:
     void startRound();
     void step(const std::array<InputState, 2>& input);
     void finishByHp();
-    void reward(std::size_t player, QuizReward reward);
+    void applyQuizAnswer(std::size_t player, QuizReward reward);
     const GameState& state() const { return state_; }
 
 private:

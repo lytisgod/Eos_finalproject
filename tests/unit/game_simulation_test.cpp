@@ -59,27 +59,34 @@ bool combat()
     if (!check(simulation.state().projectiles.size() == 1, "the first shot spawns immediately")) {
         return false;
     }
-    for (int tick = 0; tick < 60; ++tick) {
+    for (int tick = 1; tick < 38; ++tick) {
         simulation.step({aimRight, aimLeft});
     }
     const auto& state = simulation.state();
-    if (!check(state.players[0].hp == maxHp && state.players[1].hp == 75 &&
-               state.projectiles.empty(), "the bullet damages only its opponent and is consumed")) {
+    if (!check(state.players[1].hp == maxHp && state.projectiles.size() == 1,
+               "a shot should stay active until its leading edge reaches the opponent")) {
+        return false;
+    }
+    simulation.step({aimRight, aimLeft});
+    if (!check(state.players[0].hp == maxHp && state.players[1].hp == 90 &&
+               state.projectiles.empty(), "the leading edge deals 10 HP to the opponent")) {
         return false;
     }
 
     simulation.startRound();
-    for (int tick = 0; tick < 12; ++tick) {
+    constexpr int shotTicks = 3 * ticksPerSecond;
+    for (int tick = 0; tick < shotTicks; ++tick) {
         simulation.step({fireRight, fireLeft});
     }
-    if (!check(state.projectiles.size() == 2, "held fire respects the cooldown")) {
+    if (!check(state.projectiles.empty() && state.players[0].hp == 90 && state.players[1].hp == 90,
+               "held fire cannot shoot again before three seconds")) {
         return false;
     }
     simulation.step({fireRight, fireLeft});
-    if (!check(state.projectiles.size() == 4, "held fire resumes after the cooldown")) {
+    if (!check(state.projectiles.size() == 2, "both players fire again exactly three seconds later")) {
         return false;
     }
-    for (int tick = 0; tick < 120; ++tick) {
+    for (int tick = 0; tick < 9 * shotTicks; ++tick) {
         simulation.step({fireRight, fireLeft});
     }
     if (!check(state.players[0].hp == 0 && state.players[1].hp == 0 &&

@@ -157,7 +157,7 @@ flowchart TD
 - 每個外層 loop 最多補跑 4 個 tick，捨棄剩餘的整數 step 並保留未滿一個 step 的時間。捨棄數、deadline lateness 與補跑次數分開計數。嚴重過載時遊戲時間會落後真實時間，射擊、Buff 與題目倒數仍依已執行的 tick 推進。連線和輸入逾時用本機實際經過時間。
 - 主執行緒以絕對 deadline 限制 render rate，無工作時 sleep 到下一個 tick 或畫面期限，持續擷取 SDL 事件。若啟用 vsync，量測 present 阻塞並記錄設定；優先降低渲染頻率或解析度以保護 tick。初期以同一解析度／顯示後端比較。固定 step 便於重播和測試碰撞；variable delta time 較省補跑邏輯，但長 frame 會放大每次積分位移與冷卻判定變異。以 30／60 FPS 與注入長 frame 的對照重播驗證差異。
 - 最小對戰用 lobby、playing、round over，P1 Enter 開始或重開，顯示兩名玩家、獨立準星、HP 和勝負。Phase 7 加入 round win 記分與先得兩分的 match，平局不加分。重開時還原 HP、位置、子彈、冷卻與 Buff，並推進 round ID。
-- EOS 搶答採用使用者提供的 10 題繁體中文題庫。每場的 100 秒包含出題暫停，Host 在第 20、40、60、80 秒開題並凍結遊戲狀態。已有題目時略過新的出題時點。玩家以 A、B、C 或各自準星點擊作答，Host 在短暫準備時間後只接受第一個有效答案，收到就續戰。答對取得下一發攻擊強化或吸收一次命中的護盾。P2 提交 round ID、question ID 及選項，Host 使用 heartbeat 回覆宣告題號。100 秒到時以 HP 判勝負。
+- EOS 搶答採用使用者提供的 10 題繁體中文題庫。Host 在對戰第 20、40、60、80 秒開題，並暫停倒數和遊戲狀態。玩家以 1、2、3 或各自準星點擊作答，Host 在短暫準備時間後只接受第一個有效答案。答對取得下一發攻擊強化或吸收一次命中的護盾。答錯直接扣答題玩家 10 HP，若扣至 0 HP 則立即結算，其餘情況續戰。P2 提交 round ID、question ID 及選項，Host 使用 heartbeat 回覆宣告題號。對戰滿 100 秒時以 HP 判勝負。
 
 ## 7. 候選架構比較
 
@@ -197,7 +197,7 @@ flowchart LR
 | 4 Headless Input | 讀取 evdev 鍵鼠的 Client 診斷模式。 | 無顯示器、無桌面登入可讀指定鍵鼠；實測按下／放開及熱插拔，單元或事件錄製測試覆蓋 `SYN_DROPPED`。 |
 | 5 雙機整合 | 基本 Session、最新 snapshot、Player 2 遠端控制，Host 暫可在主迴圈非阻塞收包。 | 兩組鍵鼠在單一螢幕對戰。實測拔線、遠端按住後斷線、復線與 Client 重啟，確認持續操作按逾時規則停止且可重新連線。 |
 | 6 Queue 與 Thread | Receiver thread、有界 inbox、A／B／C 同步切換及 clean shutdown。 | 壓力測試涵蓋拒收、coalescing 及 shutdown。可用支援 TSan 的開發機驗證併發路徑，然後雙機至少 30 分鐘操作／重播，核對程序存活、佇列有界且可退出。 |
-| 7 進階玩法 | 10 題 EOS 共用答題 UI、搶答暫停、100 秒總時限、答對計分、攻擊強化與護盾。先以單次 UDP 提交和 Host 規則檢查接通 P2。 | 兩端可搶答，Host 只接受第一份有效答案並續戰。驗證暫停期間的 tick、錯誤題號、重答、計分與 100 秒結算。 |
+| 7 進階玩法 | 10 題 EOS 共用答題 UI、搶答暫停、100 秒對戰時限、答對獎勵與答錯扣 10 HP。先以單次 UDP 提交和 Host 規則檢查接通 P2。 | 兩端可搶答，Host 只接受第一份有效答案。驗證暫停期間的倒數和 tick、錯誤題號、重答、扣血與 100 秒結算。 |
 | 8 Reliability | ACK、event ID、重傳、去重、遠端開始／重開及單擊模式。 | deterministic loss injector 依序丟首次事件／首次 ACK，再注入重複、亂序及舊 Session 封包。核對事件至多套用一次、ACK 可回復、重傳期限可終止。雙機用 netem 複驗。 |
 | 9 OS 實驗 | 可重播的 C++ benchmark sender、各實驗 runner、原始 CSV 與分析圖。 | 依第 11 節完成可行條件的重複試驗、保存環境與參數，重跑同一 trace 可核對計數，報告差異與限制。 |
 

@@ -170,7 +170,7 @@ private:
                 newestReply_ = packet.sequence;
                 round_ = packet.roundId;
                 if (question_ != packet.questionId && packet.questionId != 0) {
-                    std::cout << "quiz_question=" << packet.questionId << " input=A/B/C or left_click" << std::endl;
+                    std::cout << "quiz_question=" << packet.questionId << " input=1/2/3 or left_click" << std::endl;
                 }
                 question_ = packet.questionId;
                 deadline_ = now + sessionTimeout;

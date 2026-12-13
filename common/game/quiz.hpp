@@ -47,6 +47,7 @@ public:
     struct Prompt {
         std::uint64_t id;
         std::size_t index;
+        Clock::time_point opened;
         Clock::time_point ready;
     };
     struct Result {

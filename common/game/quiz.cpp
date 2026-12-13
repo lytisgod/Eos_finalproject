@@ -18,7 +18,7 @@ void QuizMatch::start(Clock::time_point now)
 
 bool QuizMatch::update(Clock::time_point now)
 {
-    if (!running_) {
+    if (!running_ || prompt_) {
         return false;
     }
     if (now >= end_) {
@@ -27,11 +27,9 @@ bool QuizMatch::update(Clock::time_point now)
     }
     if (now >= nextQuestion_) {
         nextQuestion_ += 20s * ((now - nextQuestion_) / 20s + 1);
-        if (!prompt_) {
-            prompt_ = Prompt{++lastId_, nextIndex_, now + 350ms};
-            nextIndex_ = (nextIndex_ + 1) % quizQuestions.size();
-            result_.reset();
-        }
+        prompt_ = Prompt{++lastId_, nextIndex_, now, now + 350ms};
+        nextIndex_ = (nextIndex_ + 1) % quizQuestions.size();
+        result_.reset();
     }
     return false;
 }
@@ -47,12 +45,13 @@ int QuizMatch::secondsLeft(Clock::time_point now) const
     if (!started_) {
         return 100;
     }
-    return static_cast<int>(std::max(0s, std::chrono::ceil<std::chrono::seconds>(end_ - now)).count());
+    const auto clockTime = prompt_ ? prompt_->opened : now;
+    return static_cast<int>(std::max(0s, std::chrono::ceil<std::chrono::seconds>(end_ - clockTime)).count());
 }
 
 bool QuizMatch::acceptsAnswers(Clock::time_point now) const
 {
-    return running_ && prompt_ && now >= prompt_->ready && now < end_;
+    return running_ && prompt_ && now >= prompt_->ready;
 }
 
 std::optional<QuizReward> QuizMatch::answer(unsigned player, std::uint64_t id, unsigned choice, Clock::time_point now)
@@ -67,6 +66,9 @@ std::optional<QuizReward> QuizMatch::answer(unsigned player, std::uint64_t id, u
         reward = prompt_->index % 2 == 0 ? QuizReward::attack : QuizReward::shield;
     }
     result_ = Result{player, correct, reward, now + 2s};
+    const auto pausedFor = now - prompt_->opened;
+    nextQuestion_ += pausedFor;
+    end_ += pausedFor;
     prompt_.reset();
     return reward;
 }

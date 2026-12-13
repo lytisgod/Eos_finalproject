@@ -18,6 +18,19 @@ std::uint8_t movementButton(SDL_Scancode key)
     }
 }
 
+unsigned numberChoice(SDL_Scancode key)
+{
+    switch (key) {
+    case SDL_SCANCODE_1:
+    case SDL_SCANCODE_KP_1: return 1;
+    case SDL_SCANCODE_2:
+    case SDL_SCANCODE_KP_2: return 2;
+    case SDL_SCANCODE_3:
+    case SDL_SCANCODE_KP_3: return 3;
+    default: return 0;
+    }
+}
+
 }  // namespace
 
 void SdlInput::handle(const SDL_Event& event)
@@ -40,8 +53,7 @@ void SdlInput::handle(const SDL_Event& event)
             start_ = true;
         }
         if (event.key.repeat == 0 && quizChoice_ == 0) {
-            const auto key = event.key.keysym.scancode;
-            quizChoice_ = key == SDL_SCANCODE_A ? 1 : key == SDL_SCANCODE_B ? 2 : key == SDL_SCANCODE_C ? 3 : 0;
+            quizChoice_ = numberChoice(event.key.keysym.scancode);
         }
         if (event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
             quit_ = true;

@@ -17,6 +17,19 @@ void accumulate(std::int64_t& total, std::int32_t change)
     total = std::clamp(total + change, -limit, limit);
 }
 
+unsigned numberChoice(std::uint16_t code)
+{
+    switch (code) {
+    case KEY_1:
+    case KEY_KP1: return 1;
+    case KEY_2:
+    case KEY_KP2: return 2;
+    case KEY_3:
+    case KEY_KP3: return 3;
+    default: return 0;
+    }
+}
+
 }  // namespace
 
 std::uint8_t buttonFor(DeviceKind kind, std::uint16_t code)
@@ -92,7 +105,7 @@ FrameResult EvdevState::consume(DeviceKind kind, const input_event& event)
                 if (kind == DeviceKind::mouse && event.code == BTN_LEFT && !(frame.pending & InputState::fire)) {
                     frame.choice = 1;
                 } else if (kind == DeviceKind::keyboard) {
-                    frame.choice = event.code == KEY_A ? 1 : event.code == KEY_B ? 2 : event.code == KEY_C ? 3 : 0;
+                    frame.choice = numberChoice(event.code);
                 }
             }
             frame.pending |= button;

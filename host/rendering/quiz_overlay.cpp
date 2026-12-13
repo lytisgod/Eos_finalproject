@@ -148,20 +148,20 @@ bool QuizOverlay::draw(const game::QuizMatch& quiz, const game::GameState& state
             const bool hoverOne = quizOptionAt(p1) == i + 1;
             const bool hoverTwo = quizOptionAt(p2) == i + 1;
             outline(option, hoverOne ? cyan : hoverTwo ? coral : border);
-            text(std::u32string(1, U'A' + i) + U". " + std::u32string(question.options[i]),
+            text(std::u32string(1, U'1' + i) + U". " + std::u32string(question.options[i]),
                  option.x + 16, option.y + 11, option.w - 32, pale);
         }
-        text(U"A B C 作答或用滑鼠點選", bounds.x + 24, bounds.y + 328, 650, muted);
+        text(U"1 2 3 作答或用滑鼠點選", bounds.x + 24, bounds.y + 328, 650, muted);
         cursor(p1, cyan, 8);
         cursor(p2, coral, 12);
     } else if (quiz.result() && now < quiz.result()->showUntil) {
         const auto& result = *quiz.result();
         const auto message = result.reward == QuizReward::attack ? U"答對 攻擊強化" :
-                             result.reward == QuizReward::shield ? U"答對 獲得護盾" : U"答錯";
+                             result.reward == QuizReward::shield ? U"答對 獲得護盾" : U"答錯 -10 HP";
         fill({300, 447, 360, 37}, panel);
         outline({300, 447, 360, 37}, border);
         text(std::u32string(result.player == 0 ? U"P1 " : U"P2 ") + message + U"  正解 " +
-                 std::u32string(1, U'A' + result.correct - 1),
+                 std::u32string(1, U'0' + result.correct),
              315, 451, 333, result.player == 0 ? cyan : coral);
     }
     return ok_;

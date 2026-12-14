@@ -57,3 +57,9 @@ cd ~/EOS_final_project &&
 ./build/phase5_client 192.168.77.1 192.168.77.2 47000 \
   --keyboard /dev/input/by-id/usb-CX_2.4G_Wireless_Receiver-event-kbd \
   --mouse /dev/input/by-id/usb-Logitech_USB_Receiver-if02-event-mouse
+
+  sudo nmcli connection modify eos-direct \
+  ipv4.method manual ipv4.addresses 192.168.77.2/30 \
+  ipv4.never-default yes connection.autoconnect yes \
+  connection.autoconnect-priority 100 &&
+sudo nmcli connection up id eos-direct ifname eth0

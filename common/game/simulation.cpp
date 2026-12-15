@@ -10,8 +10,7 @@ constexpr double inputMaximum = 65535.0;
 constexpr double movementPerTick = 222.0 / ticksPerSecond;
 constexpr double projectileSpeedPerTick = 840.0 / ticksPerSecond;
 constexpr int projectileLifetime = 90;
-constexpr int shotInterval = 3 * ticksPerSecond;
-constexpr int wrongAnswerDamage = 10;
+constexpr int shotInterval = 3 * ticksPerSecond / 2;
 
 Vec2 operator+(Vec2 a, Vec2 b) { return {a.x + b.x, a.y + b.y}; }
 Vec2 operator-(Vec2 a, Vec2 b) { return {a.x - b.x, a.y - b.y}; }

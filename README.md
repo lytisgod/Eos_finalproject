@@ -124,10 +124,10 @@ cmake --build build-phase3 --parallel 2
 | Enter | 開始，或於勝負畫面重開 |
 | WASD | 移動藍色 P1 |
 | 滑鼠 | 移動 P1 準星 |
-| 左鍵 | 射擊，按住時每 3 秒發射一發 |
+| 左鍵 | 射擊，按住時每 1.5 秒發射一發 |
 | Esc | 離開 |
 
-畫面顯示雙方 HP、各自準星與沿飛行方向的長條子彈。橘色 P2 的移動、準星和射擊由固定 tick 序列控制。一般子彈命中對手時扣 10 HP，同一 tick 的雙方擊倒會判平局。遊戲更新固定為 60 Hz，`--fps 30` 和 `--fps 60` 調整畫面更新上限。P1 優先使用相對滑鼠模式，SDL 不支援時會使用視窗內的絕對座標。 [SDL2 相對滑鼠](https://wiki.libsdl.org/SDL2/SDL_SetRelativeMouseMode)
+畫面顯示雙方 HP、各自準星與沿飛行方向的長條子彈。橘色 P2 的移動、準星和射擊由固定 tick 序列控制。雙方起始血量各為 9 HP。一般子彈命中對手時扣 1 HP，同一 tick 的雙方擊倒會判平局。遊戲更新固定為 60 Hz，`--fps 30` 和 `--fps 60` 調整畫面更新上限。P1 優先使用相對滑鼠模式，SDL 不支援時會使用視窗內的絕對座標。 [SDL2 相對滑鼠](https://wiki.libsdl.org/SDL2/SDL_SetRelativeMouseMode)
 
 ```bash
 ./build-phase3/phase3_game --demo --fps 30
@@ -213,8 +213,83 @@ Host 畫面出現 `P2 LIVE` 後按 **Enter**。兩人各用自己的 WASD、滑�
 用上節的 Host 與 Client 指令啟動兩人對戰。更新程式後，兩端都要重新建置。Host 畫面有雙方答對數和剩餘時間。
 
 - 每場最多 **100 秒對戰時間**，第 **20、40、60、80 秒**出題。出題時倒數、移動、子彈與冷卻一起暫停，直到有人作答。
-- 題目與三個選項顯示在共用螢幕。準備提示結束後，兩人可用各自鍵盤的 **1、2、3**（也支援數字鍵盤），或以自己的準星點擊選項。
-- Host 只採計第一個有效答案。答對可獲得一次攻擊強化或一次護盾。答錯會顯示正解並立即扣該玩家 **10 HP**，護盾無法抵銷。扣到 0 HP 時立即結束該場，其餘情況立即續戰。
+- 題目與三個選項顯示在共用螢幕。顯示「準備搶答」2 秒後，兩人可用各自鍵盤的 **1、2、3**（也支援數字鍵盤），或以自己的準星點擊選項。
+- Host 只採計第一個有效答案。答對可獲得一次攻擊強化（下一發命中扣 2 HP）或一次護盾。答錯會顯示正解並立即扣該玩家 **1 HP**，護盾無法抵銷。扣至 0 HP 就結束該場。
 - 滿 100 秒時由 HP 較高者獲勝，HP 相同為平局。10 題依序輪替，下一場會從題庫上一次的位置繼續。
 
 題目文字在 `common/game/quiz.hpp`。中文字形已內嵌，Host 使用現有 SDL2 即可顯示。修改題庫或搶答 UI 的字串後，可用 `scripts/generate_quiz_glyphs.py` 重建字形表。 [字型授權](docs/assets/noto-cjk-OFL.txt)
+
+## Host 七段顯示器
+
+兩顆裸式、單位數的共陰極七段顯示器都接 Host Pi 3B。第一顆顯示 P1 血量，第二顆顯示 P2 血量。下表的實體腳位指 Host 40-pin 排針，A 到 G 指顯示器的段名。顯示器本身的腳號依料號的腳位圖確認。 [Raspberry Pi GPIO 腳位與電氣規格](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio)
+
+| 段 | P1 BCM GPIO | P1 實體腳位 | P2 BCM GPIO | P2 實體腳位 |
+| --- | ---: | ---: | ---: | ---: |
+| A | 18 | 12 | 5 | 29 |
+| B | 17 | 11 | 6 | 31 |
+| C | 27 | 13 | 12 | 32 |
+| D | 22 | 15 | 13 | 33 |
+| E | 23 | 16 | 16 | 36 |
+| F | 24 | 18 | 20 | 38 |
+| G | 25 | 22 | 26 | 37 |
+
+先關機並拔掉電源再接線。兩顆顯示器的 COM 接 GND，第二顆可用實體腳 **39**。A 到 G 每段各串 **一顆 1 kΩ 電阻**再接 GPIO，DP 留空。GPIO 使用 **3.3 V**，請勿接入 5 V。 [Raspberry Pi GPIO 電氣規格](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio)
+
+在同步新版的 Host 專案根目錄執行。模組需要與 `uname -r` 相符的核心建置目錄。若舊版七段顯示模組還在使用，先退出使用它的程式並卸載舊模組。
+
+```bash
+make -C "/lib/modules/$(uname -r)/build" M="$PWD" modules &&
+sudo insmod ./sevenseg.ko &&
+sudo chgrp "$(id -gn)" /dev/sevenseg /dev/sevenseg2
+```
+
+先讓第一顆顯示 8、第二顆顯示 3，檢查段線是否接對。可以再交換數字驗證兩個裝置可獨立更新。
+
+```bash
+printf '8' > /dev/sevenseg
+printf '3' > /dev/sevenseg2
+```
+
+重新建置並開啟 Host 的顯示功能。
+
+```bash
+cmake --build build --parallel 2 --target phase3_game &&
+./build/phase3_game --listen 192.168.77.2 192.168.77.1 47000 --sevenseg
+```
+
+開局顯示 `9`，子彈命中或答錯時更新對應玩家，扣至 0 HP 顯示 `0`，下一局恢復 `9`。P2 使用原本的 Client 啟動指令。
+
+## Host 搶答蜂鳴器
+
+| 玩家 | BCM GPIO | Host 實體腳位 | 裝置 |
+| --- | ---: | ---: | --- |
+| P1 | 19 | 35 | `/dev/buzzer` |
+| P2 | 21 | 40 | `/dev/buzzer2` |
+| 共地 | GND | 34 | |
+
+驅動在高電位時啟動蜂鳴器，適用於高電位觸發的有源蜂鳴器或對應的驅動電路。GPIO 是 3.3 V 控制訊號。蜂鳴器的供電依額定電壓及電流，兩腳裸蜂鳴器使用合適的電晶體或 MOSFET 驅動。 [Raspberry Pi GPIO 腳位與電氣規格](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#40-pin-gpio-header)
+
+同步新版原始碼，使用與 Host 正在執行的核心相符的建置目錄編譯 `buzzer.ko`。在 PC 上，可使用本專案現有的 ARM64 核心建置目錄（對應 `6.1.93-v8+`）。 [Linux 核心模組建置文件](https://docs.kernel.org/kbuild/modules.html)
+
+```bash
+make -C ~/linux-rpi-6.1-gpio M="$PWD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- buzzer.ko
+```
+
+將 `buzzer.ko` 放到 Host 專案目錄。載入後用 `b` 各測一聲，脈衝約 120 ms 並由核心自動關閉。
+
+```bash
+cd ~/Eos_finalproject
+sudo insmod ./buzzer.ko &&
+sudo chgrp "$(id -gn)" /dev/buzzer /dev/buzzer2 &&
+printf 'b' > /dev/buzzer &&
+sleep 1 &&
+printf 'b' > /dev/buzzer2
+```
+
+Host 使用新版 `phase3_game` 並加上 `--buzzer`。七段顯示器可以同時啟用。
+
+```bash
+./build/phase3_game --listen 192.168.77.2 192.168.77.1 47000 --sevenseg --buzzer
+```
+
+Host 只對該題第一個有效且正確的答案觸發一聲，聲音從作答玩家的蜂鳴器發出。

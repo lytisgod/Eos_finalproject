@@ -31,8 +31,9 @@ bool quizRules()
         return false;
     }
     const auto first = quiz.prompt()->id;
-    if (!check(!quiz.answer(0, first, 2, start + 20s), "early answer passed the preparation window") ||
-        !check(!quiz.answer(0, first + 1, 2, start + 21s), "wrong question ID was accepted") ||
+    if (!check(!quiz.answer(0, first, 2, start + 21999ms), "early answer passed the two-second preparation window") ||
+        !check(quiz.acceptsAnswers(start + 22s), "answers did not open at two seconds") ||
+        !check(!quiz.answer(0, first + 1, 2, start + 22s), "wrong question ID was accepted") ||
         !check(!quiz.update(start + 121s) && quiz.prompt() && quiz.prompt()->id == first &&
                    quiz.secondsLeft(start + 121s) == 80,
                "an unanswered prompt must keep the clock frozen past the original deadline") ||
@@ -57,19 +58,19 @@ bool quizRules()
     quiz.update(start + 169s);
     if (!check(quiz.prompt() && quiz.prompt()->index == 2 && quiz.secondsLeft(start + 169s) == 40,
                "third question did not open at sixty seconds of gameplay") ||
-        !check(quiz.answer(0, quiz.prompt()->id, 3, start + 170s) == QuizReward::attack,
+        !check(quiz.answer(0, quiz.prompt()->id, 3, start + 171s) == QuizReward::attack,
                "the third question should accept an answer")) {
         return false;
     }
-    quiz.update(start + 190s);
-    return check(quiz.prompt() && quiz.prompt()->index == 3 && quiz.secondsLeft(start + 190s) == 20,
+    quiz.update(start + 191s);
+    return check(quiz.prompt() && quiz.prompt()->index == 3 && quiz.secondsLeft(start + 191s) == 20,
                  "fourth question did not open at eighty seconds of gameplay") &&
-           check(quiz.answer(0, quiz.prompt()->id, 2, start + 191s) == QuizReward::shield,
+           check(quiz.answer(0, quiz.prompt()->id, 2, start + 193s) == QuizReward::shield,
                  "the fourth question should accept an answer") &&
-           check(!quiz.update(start + 210999ms) && !quiz.prompt(), "the match ended early") &&
-           check(quiz.update(start + 211s) && quiz.secondsLeft(start + 211s) == 0 && !quiz.prompt(),
+           check(!quiz.update(start + 212999ms) && !quiz.prompt(), "the match ended early") &&
+           check(quiz.update(start + 213s) && quiz.secondsLeft(start + 213s) == 0 && !quiz.prompt(),
                  "the match must end after 100 seconds of gameplay") &&
-           check(!quiz.answer(0, 4, 2, start + 211s), "answer was accepted after the time limit");
+           check(!quiz.answer(0, 4, 2, start + 213s), "answer was accepted after the time limit");
 }
 
 bool combatRewards()
@@ -82,7 +83,7 @@ bool combatRewards()
     auto firing = normal;
     firing[0].buttons = InputState::fire;
     simulation.step(firing);
-    for (int tick = 1; tick < 3 * ticksPerSecond; ++tick) {
+    for (int tick = 1; tick < 3 * ticksPerSecond / 2; ++tick) {
         simulation.step(normal);
     }
     if (!check(simulation.state().players[1].hp == maxHp && !simulation.state().players[1].shield,
@@ -95,7 +96,7 @@ bool combatRewards()
         simulation.step(normal);
     }
     simulation.finishByHp();
-    return check(simulation.state().players[1].hp == 80, "the boosted shot should deal 20 HP") &&
+    return check(simulation.state().players[1].hp == 7, "the boosted shot should deal 2 HP") &&
            check(simulation.state().status == RoundStatus::playerOneWon, "time limit should compare HP");
 }
 
@@ -103,26 +104,20 @@ bool wrongAnswerPenalty()
 {
     Simulation simulation;
     simulation.startRound();
-    const std::array normal{inputAt({rightSpawnX, spawnY}), inputAt({leftSpawnX, spawnY})};
-    auto firing = normal;
-    firing[0].buttons = InputState::fire;
-    simulation.applyQuizAnswer(0, QuizReward::attack);
-    simulation.step(firing);
-    for (int tick = 0; tick < 60; ++tick) {
-        simulation.step(normal);
-    }
     simulation.applyQuizAnswer(1, QuizReward::shield);
     simulation.applyQuizAnswer(1, QuizReward::none);
     const auto& state = simulation.state();
-    if (!check(state.players[0].hp == maxHp && state.players[1].hp == 70 && state.players[1].shield,
-               "a wrong answer must take 10 HP from only the answering player, even with a shield")) {
+    if (!check(state.players[0].hp == 9 && state.players[1].hp == 8 && state.players[1].shield &&
+               state.status == RoundStatus::playing,
+               "a wrong answer deducts 1 HP from the answering player and leaves their shield active")) {
         return false;
     }
-    for (int answers = 0; answers < 7; ++answers) {
+    for (int answers = 0; answers < 8; ++answers) {
         simulation.applyQuizAnswer(1, QuizReward::none);
     }
-    return check(state.players[1].hp == 0 && state.status == RoundStatus::playerOneWon,
-                 "a lethal wrong answer should stop the round and clamp HP at zero");
+    return check(state.players[0].hp == 9 && state.players[1].hp == 0 &&
+                 state.status == RoundStatus::playerOneWon,
+                 "a wrong answer at 1 HP should end the round");
 }
 
 bool controlsAndWire()

@@ -157,7 +157,8 @@ bool QuizOverlay::draw(const game::QuizMatch& quiz, const game::GameState& state
     } else if (quiz.result() && now < quiz.result()->showUntil) {
         const auto& result = *quiz.result();
         const auto message = result.reward == QuizReward::attack ? U"答對 攻擊強化" :
-                             result.reward == QuizReward::shield ? U"答對 獲得護盾" : U"答錯 -10 HP";
+                             result.reward == QuizReward::shield ? U"答對 獲得護盾" :
+                             U"答錯 -" + number(wrongAnswerDamage) + U" HP";
         fill({300, 447, 360, 37}, panel);
         outline({300, 447, 360, 37}, border);
         text(std::u32string(result.player == 0 ? U"P1 " : U"P2 ") + message + U"  正解 " +

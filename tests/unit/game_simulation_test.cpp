@@ -68,25 +68,25 @@ bool combat()
         return false;
     }
     simulation.step({aimRight, aimLeft});
-    if (!check(state.players[0].hp == maxHp && state.players[1].hp == 90 &&
-               state.projectiles.empty(), "the leading edge deals 10 HP to the opponent")) {
+    if (!check(state.players[0].hp == 9 && state.players[1].hp == 8 &&
+               state.projectiles.empty(), "the leading edge deals 1 HP to the opponent")) {
         return false;
     }
 
     simulation.startRound();
-    constexpr int shotTicks = 3 * ticksPerSecond;
+    constexpr int shotTicks = 3 * ticksPerSecond / 2;
     for (int tick = 0; tick < shotTicks; ++tick) {
         simulation.step({fireRight, fireLeft});
     }
-    if (!check(state.projectiles.empty() && state.players[0].hp == 90 && state.players[1].hp == 90,
-               "held fire cannot shoot again before three seconds")) {
+    if (!check(state.projectiles.empty() && state.players[0].hp == 8 && state.players[1].hp == 8,
+               "held fire cannot shoot again before 1.5 seconds")) {
         return false;
     }
     simulation.step({fireRight, fireLeft});
-    if (!check(state.projectiles.size() == 2, "both players fire again exactly three seconds later")) {
+    if (!check(state.projectiles.size() == 2, "both players fire again exactly 1.5 seconds later")) {
         return false;
     }
-    for (int tick = 0; tick < 9 * shotTicks; ++tick) {
+    for (int tick = 0; tick < 8 * shotTicks; ++tick) {
         simulation.step({fireRight, fireLeft});
     }
     if (!check(state.players[0].hp == 0 && state.players[1].hp == 0 &&

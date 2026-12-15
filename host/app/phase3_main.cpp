@@ -6,13 +6,18 @@
 #include "host/rendering/sdl_input.hpp"
 #include "common/utility/udp_diagnostic.hpp"
 
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <fcntl.h>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <thread>
+#include <unistd.h>
 
 namespace {
 
@@ -31,6 +36,8 @@ struct Options {
     bool demo = false;
     bool verify = false;
     bool autoStart = false;
+    bool sevenseg = false;
+    bool buzzer = false;
     std::chrono::seconds duration{0};
     std::optional<NetworkOptions> network;
 };
@@ -39,11 +46,67 @@ struct SdlLifetime {
     ~SdlLifetime() { SDL_Quit(); }
 };
 
+class SevenSegmentHp {
+public:
+    SevenSegmentHp()
+    {
+        for (std::size_t i = 0; i < paths_.size(); ++i) {
+            fds_[i] = open(paths_[i], O_WRONLY | O_CLOEXEC);
+            if (fds_[i] < 0) {
+                std::cerr << paths_[i] << ": " << std::strerror(errno) << '\n';
+            }
+        }
+    }
+
+    SevenSegmentHp(const SevenSegmentHp&) = delete;
+    SevenSegmentHp& operator=(const SevenSegmentHp&) = delete;
+
+    ~SevenSegmentHp()
+    {
+        for (const int fd : fds_) {
+            if (fd >= 0) {
+                close(fd);
+            }
+        }
+    }
+
+    void update(const game::GameState& state)
+    {
+        for (std::size_t i = 0; i < paths_.size(); ++i) {
+            const int hp = state.players[i].hp;
+            if (fds_[i] < 0 || hp == lastHp_[i]) {
+                continue;
+            }
+            const auto digit = static_cast<char>('0' + hp);
+            ssize_t written;
+            do {
+                written = write(fds_[i], &digit, 1);
+            } while (written < 0 && errno == EINTR);
+            if (written == 1) {
+                lastHp_[i] = hp;
+            } else {
+                const auto error = written < 0 ? errno : EIO;
+                std::cerr << paths_[i] << ": " << std::strerror(error) << '\n';
+                close(fds_[i]);
+                fds_[i] = -1;
+            }
+        }
+    }
+
+private:
+    static_assert(game::maxHp <= 9, "Each player has one display digit");
+    static constexpr std::array paths_{"/dev/sevenseg", "/dev/sevenseg2"};
+    std::array<int, paths_.size()> fds_{-1, -1};
+    std::array<int, paths_.size()> lastHp_{-1, -1};
+};
+
 void usage(std::ostream& output)
 {
-    output << "Usage: phase3_game [--fps 30|60] [--demo | --verify]\n"
-              "       phase3_game --listen HOST_IP PEER_IP PORT [--fps 30|60] [--auto-start] [--seconds N]\n"
+    output << "Usage: phase3_game [--fps 30|60] [--demo | --verify] [--sevenseg] [--buzzer]\n"
+              "       phase3_game --listen HOST_IP PEER_IP PORT [--fps 30|60] [--auto-start] [--seconds N] [--sevenseg] [--buzzer]\n"
               "WASD moves P1. Mouse aims. Left click fires. Enter starts or restarts. Esc exits.\n"
+              "Use --sevenseg to show P1 and P2 HP on the Host GPIO displays.\n"
+              "Use --buzzer to sound the answering player's buzzer after a correct answer.\n"
               "Use --demo to watch the scripted match or --verify to check its replay at both frame rates.\n";
 }
 
@@ -57,6 +120,10 @@ bool parse(int argc, char* argv[], Options& options)
             options.verify = true;
         } else if (option == "--auto-start") {
             options.autoStart = true;
+        } else if (option == "--sevenseg") {
+            options.sevenseg = true;
+        } else if (option == "--buzzer") {
+            options.buzzer = true;
         } else if (option == "--listen" && i + 3 < argc && !options.network) {
             std::uint64_t port = 0;
             NetworkOptions addresses;
@@ -179,8 +246,30 @@ void reportRound(const game::GameState& state)
               << " p1_hp=" << state.players[0].hp << " p2_hp=" << state.players[1].hp << std::endl;
 }
 
+void beepForPlayer(unsigned player)
+{
+    const std::array paths{"/dev/buzzer", "/dev/buzzer2"};
+    const auto* path = paths[player];
+    const int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        const auto error = errno;
+        std::cerr << path << ": " << std::strerror(error) << '\n';
+        return;
+    }
+    const char pulse = 'b';
+    ssize_t written;
+    do {
+        written = write(fd, &pulse, 1);
+    } while (written < 0 && errno == EINTR);
+    const auto error = written < 0 ? errno : EIO;
+    close(fd);
+    if (written != 1) {
+        std::cerr << path << ": " << std::strerror(error) << '\n';
+    }
+}
+
 void acceptQuiz(game::QuizMatch& quiz, game::Simulation& simulation, unsigned player,
-                unsigned choice, Clock::time_point now)
+                unsigned choice, Clock::time_point now, bool buzzer)
 {
     if (choice == 0 || !quiz.prompt()) {
         return;
@@ -188,6 +277,9 @@ void acceptQuiz(game::QuizMatch& quiz, game::Simulation& simulation, unsigned pl
     const auto id = quiz.prompt()->id;
     if (const auto reward = quiz.answer(player, id, choice, now)) {
         simulation.applyQuizAnswer(player, *reward);
+        if (buzzer && *reward != game::QuizReward::none) {
+            beepForPlayer(player);
+        }
         const auto& state = simulation.state();
         std::cout << "quiz_answer id=" << id << " player=" << player + 1 << " choice=" << choice
                   << " correct=" << quiz.result()->correct << " tick=" << state.roundTick
@@ -218,6 +310,11 @@ int play(SDL_Renderer* renderer, const Options& options)
     }
     if (options.demo) {
         simulation.startRound();
+    }
+    std::optional<SevenSegmentHp> hpDisplays;
+    if (options.sevenseg) {
+        hpDisplays.emplace();
+        hpDisplays->update(simulation.state());
     }
     // Initialize the display resources before measuring elapsed gameplay time.
     if (!drawArena(renderer, simulation.state(), remote ? Opponent::remoteWaiting : Opponent::simulated)) {
@@ -268,13 +365,13 @@ int play(SDL_Renderer* renderer, const Options& options)
                       << std::endl;
         }
         if (previousPrompt) {
-            acceptQuiz(quiz, simulation, 0, localChoice, now);
+            acceptQuiz(quiz, simulation, 0, localChoice, now, options.buzzer);
         }
         if (remote) {
             const auto choice = remote->service(now, roundId, stageFor(simulation.state().status),
                                                 quiz.prompt() ? quiz.prompt()->id : 0,
                                                 quiz.acceptsAnswers(now));
-            acceptQuiz(quiz, simulation, 1, choice, now);
+            acceptQuiz(quiz, simulation, 1, choice, now, options.buzzer);
             const auto status = remote->status(now);
             canStart = status == RemoteStatus::active;
             opponent = canStart ? Opponent::remoteActive :
@@ -325,6 +422,9 @@ int play(SDL_Renderer* renderer, const Options& options)
                 quiz.finish();
                 reportRound(simulation.state());
             }
+        }
+        if (hpDisplays) {
+            hpDisplays->update(simulation.state());
         }
         if (now >= nextFrame) {
             const auto p2 = remote ? remote->snapshot(now) : scriptedOpponent(simulation.state().roundTick);

@@ -27,7 +27,7 @@ bool QuizMatch::update(Clock::time_point now)
     }
     if (now >= nextQuestion_) {
         nextQuestion_ += 20s * ((now - nextQuestion_) / 20s + 1);
-        prompt_ = Prompt{++lastId_, nextIndex_, now, now + 350ms};
+        prompt_ = Prompt{++lastId_, nextIndex_, now, now + 2s};
         nextIndex_ = (nextIndex_ + 1) % quizQuestions.size();
         result_.reset();
     }

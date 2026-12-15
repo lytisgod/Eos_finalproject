@@ -5,24 +5,15 @@
 #include <linux/gpio.h>
 #include <linux/miscdevice.h>
 #include <linux/fs.h>
+#include <linux/mutex.h>
 #include <linux/uaccess.h>
 
-#define DEVICE_NAME "sevenseg"
-
-/* BCM GPIO numbers */
-#define SEG_A 18 //12
-#define SEG_B 17 //11
-#define SEG_C 27 //13
-#define SEG_D 22 //15
-#define SEG_E 23 //16
-#define SEG_F 24 //18
-#define SEG_G 25 //22
-
-/* Segment order: A, B, C, D, E, F, G */
-static int seg_gpio[7] = {
-    SEG_A, SEG_B, SEG_C,
-    SEG_D, SEG_E, SEG_F, SEG_G
+struct sevenseg_display {
+    unsigned int gpio[7];
+    struct miscdevice device;
 };
+
+static DEFINE_MUTEX(display_lock);
 
 /*
  * Common Cathode:
@@ -52,12 +43,12 @@ static const int digit_table[10][7] = {
 };
 
 /* Display one digit */
-static void display_digit(int number)
+static void display_digit(const struct sevenseg_display *display, int number)
 {
     int i;
 
-    for (i = 0; i < 7; i++) {
-        gpio_set_value(seg_gpio[i],
+    for (i = 0; i < ARRAY_SIZE(display->gpio); i++) {
+        gpio_set_value(display->gpio[i],
                        digit_table[number][i]);
     }
 }
@@ -69,6 +60,7 @@ static ssize_t sevenseg_write(
     size_t count,
     loff_t *offset)
 {
+    struct sevenseg_display *display;
     char input;
 
     if (count < 1)
@@ -80,9 +72,10 @@ static ssize_t sevenseg_write(
     if (input < '0' || input > '9')
         return -EINVAL;
 
-    display_digit(input - '0');
-
-    pr_info("Seven segment: Display %c\n", input);
+    display = container_of(file->private_data, struct sevenseg_display, device);
+    mutex_lock(&display_lock);
+    display_digit(display, input - '0');
+    mutex_unlock(&display_lock);
 
     return count;
 }
@@ -94,75 +87,84 @@ static const struct file_operations sevenseg_fops = {
 };
 
 /* Misc device */
-static struct miscdevice sevenseg_device = {
-    .minor = MISC_DYNAMIC_MINOR,
-    .name = DEVICE_NAME,
-    .fops = &sevenseg_fops,
+/* BCM GPIO numbers, ordered A, B, C, D, E, F, G. */
+static struct sevenseg_display displays[] = {
+    {
+        .gpio = {18, 17, 27, 22, 23, 24, 25},
+        .device = {
+            .minor = MISC_DYNAMIC_MINOR,
+            .name = "sevenseg",
+            .fops = &sevenseg_fops,
+            .mode = 0660,
+        },
+    },
+    {
+        .gpio = {5, 6, 12, 13, 16, 20, 26},
+        .device = {
+            .minor = MISC_DYNAMIC_MINOR,
+            .name = "sevenseg2",
+            .fops = &sevenseg_fops,
+            .mode = 0660,
+        },
+    },
 };
 
-/* Driver initialization */
+static void release_gpios(const struct sevenseg_display *display, int count)
+{
+    while (count > 0) {
+        unsigned int gpio = display->gpio[--count];
+
+        gpio_set_value(gpio, 0);
+        gpio_free(gpio);
+    }
+}
+
 static int __init sevenseg_init(void)
 {
+    int prepared = 0;
+    int registered = 0;
     int i;
     int ret;
 
-    pr_info("Seven segment driver loading\n");
+    for (; prepared < ARRAY_SIZE(displays); prepared++) {
+        struct sevenseg_display *display = &displays[prepared];
 
-    for (i = 0; i < 7; i++) {
-
-        ret = gpio_request(seg_gpio[i], DEVICE_NAME);
-
-        if (ret) {
-            pr_err("Failed to request GPIO %d\n",
-                   seg_gpio[i]);
-            goto request_error;
-        }
-
-        ret = gpio_direction_output(seg_gpio[i], 0);
-
-        if (ret) {
-            pr_err("Failed to set GPIO %d output\n",
-                   seg_gpio[i]);
-
-            gpio_free(seg_gpio[i]);
-            goto request_error;
+        for (i = 0; i < ARRAY_SIZE(display->gpio); i++) {
+            ret = gpio_request_one(display->gpio[i], GPIOF_OUT_INIT_LOW, display->device.name);
+            if (ret) {
+                pr_err("sevenseg: %s could not claim GPIO %u: %d\n",
+                       display->device.name, display->gpio[i], ret);
+                release_gpios(display, i);
+                goto release;
+            }
         }
     }
-
-    ret = misc_register(&sevenseg_device);
-
-    if (ret) {
-        pr_err("Failed to register misc device\n");
-        goto request_error;
+    for (; registered < ARRAY_SIZE(displays); registered++) {
+        ret = misc_register(&displays[registered].device);
+        if (ret) {
+            pr_err("sevenseg: could not register %s: %d\n", displays[registered].device.name, ret);
+            goto release;
+        }
     }
-
-    pr_info("/dev/sevenseg registered\n");
 
     return 0;
 
-request_error:
-
-    while (--i >= 0) {
-        gpio_set_value(seg_gpio[i], 0);
-        gpio_free(seg_gpio[i]);
-    }
-
+release:
+    while (registered > 0)
+        misc_deregister(&displays[--registered].device);
+    while (prepared > 0)
+        release_gpios(&displays[--prepared], ARRAY_SIZE(displays[0].gpio));
     return ret;
 }
 
-/* Driver exit */
 static void __exit sevenseg_exit(void)
 {
     int i;
 
-    misc_deregister(&sevenseg_device);
-
-    for (i = 0; i < 7; i++) {
-        gpio_set_value(seg_gpio[i], 0);
-        gpio_free(seg_gpio[i]);
+    for (i = 0; i < ARRAY_SIZE(displays); i++) {
+        misc_deregister(&displays[i].device);
+        release_gpios(&displays[i], ARRAY_SIZE(displays[i].gpio));
     }
-
-    pr_info("Seven segment driver unloaded\n");
 }
 
 module_init(sevenseg_init);
@@ -170,4 +172,4 @@ module_exit(sevenseg_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Student");
-MODULE_DESCRIPTION("Seven Segment Display Driver 0-9");
+MODULE_DESCRIPTION("Two common-cathode seven-segment displays for player HP");

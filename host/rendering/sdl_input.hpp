@@ -13,6 +13,7 @@ public:
     void handle(const SDL_Event& event);
     InputState snapshot() const;
     InputState takeSnapshot();
+    bool takeFirePress();
     unsigned takeQuizChoice();
     bool takeStartRequest();
     bool quitRequested() const { return quit_; }

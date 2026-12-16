@@ -89,6 +89,60 @@ bool obstacleMovement()
                  "the upper obstacle blocks vertical movement");
 }
 
+bool obstacleProjectiles()
+{
+    Simulation simulation;
+    const auto& state = simulation.state();
+    const auto shootAcross = [&](int downTicks) {
+        simulation.startRound();
+        for (int tick = 0; tick < downTicks; ++tick) {
+            simulation.step({inputAt({rightSpawnX, spawnY}, InputState::down),
+                             inputAt({leftSpawnX, spawnY}, InputState::down)});
+        }
+        const auto y = state.players[0].position.y;
+        simulation.step({inputAt({rightSpawnX, y}, InputState::fire), inputAt({leftSpawnX, y}, InputState::fire)});
+        return std::array{inputAt({rightSpawnX, y}), inputAt({leftSpawnX, y})};
+    };
+
+    // Both center lines graze the outside of the side obstacles, within the projectile radius.
+    const auto grazing = shootAcross(15);
+    for (int tick = 1; tick < 7; ++tick) {
+        simulation.step(grazing);
+    }
+    if (!check(state.projectiles.size() == 2, "shots remain active until they reach the obstacle")) {
+        return false;
+    }
+    simulation.step(grazing);
+    if (!check(state.projectiles.empty() && state.players[0].hp == maxHp && state.players[1].hp == maxHp,
+               "both shots stop on their leading edge before reaching a player behind cover")) {
+        return false;
+    }
+
+    const auto clear = shootAcross(14);
+    for (int tick = 0; tick < 45; ++tick) {
+        simulation.step(clear);
+    }
+    if (!check(state.players[0].hp == maxHp - projectileDamage && state.players[1].hp == maxHp - projectileDamage,
+               "a shot outside the obstacle by more than its radius still hits the target")) {
+        return false;
+    }
+
+    simulation.startRound();
+    for (int tick = 0; tick < 78; ++tick) {
+        simulation.step({inputAt({rightSpawnX, spawnY}, InputState::right), aimLeft});
+    }
+    const auto x = state.players[0].position.x;
+    simulation.step({inputAt({x, 0}, InputState::fire), aimLeft});
+    for (int tick = 1; tick < 4; ++tick) {
+        simulation.step({inputAt({x, 0}), aimLeft});
+    }
+    if (!check(state.projectiles.size() == 1, "the vertical shot remains active before touching the obstacle")) {
+        return false;
+    }
+    simulation.step({inputAt({x, 0}), aimLeft});
+    return check(state.projectiles.empty(), "the upper obstacle blocks vertical shots");
+}
+
 bool combat()
 {
     Simulation simulation;
@@ -164,5 +218,5 @@ bool timing()
 
 int main()
 {
-    return movement() && obstacleMovement() && combat() && timing() ? 0 : 1;
+    return movement() && obstacleMovement() && obstacleProjectiles() && combat() && timing() ? 0 : 1;
 }

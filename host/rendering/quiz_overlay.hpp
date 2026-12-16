@@ -16,7 +16,7 @@ public:
               game::QuizMatch::Clock::time_point now);
 
 private:
-    void text(std::u32string_view label, int x, int y, int width, SDL_Color color);
+    void text(std::u32string_view label, int x, int y, int width, SDL_Color color, int scale = 1);
     void fill(SDL_Rect rect, SDL_Color color);
     void outline(SDL_Rect rect, SDL_Color color);
     void cursor(InputState input, SDL_Color color, int radius);

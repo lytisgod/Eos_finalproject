@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EOS Final Project — threaded_server 雙執行緒架構總覽</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --bg-card: #1e293b;
+    --bg-code: #0b1120;
+    --border: #334155;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --cyan: #22d3ee;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    background: rgba(56, 189, 248, 0.12);
+    color: #bae6fd;
+    padding: 0.12em 0.4em;
+    border-radius: 5px;
+    font-size: 0.88em;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  aside.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: #0b1222;
+    border-right: 1px solid var(--border);
+    padding: 24px 18px;
+  }
+  .brand {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 4px;
+    letter-spacing: 0.02em;
+  }
+  .brand-sub {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  nav ul { list-style: none; padding: 0; margin: 0; }
+  nav li { margin: 4px 0; }
+  nav a {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    transition: background 0.15s, color 0.15s;
+  }
+  nav a:hover {
+    background: rgba(56, 189, 248, 0.12);
+    color: #fff;
+    text-decoration: none;
+  }
+  main {
+    padding: 36px 48px 80px;
+    max-width: 1220px;
+    width: 100%;
+  }
+  header.hero {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 32px;
+    box-shadow: var(--shadow);
+  }
+  header.hero h1 {
+    margin: 0 0 10px;
+    font-size: 1.9rem;
+    color: #fff;
+  }
+  header.hero p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 1rem;
+  }
+  .hero-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.7);
+    color: #cbd5e1;
+  }
+  .pill.blue { border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
+  .pill.green { border-color: rgba(52,211,153,0.45); color: #6ee7b7; }
+  .pill.amber { border-color: rgba(251,191,36,0.45); color: #fde68a; }
+  .pill.rose { border-color: rgba(251,113,133,0.45); color: #fda4af; }
+  .pill.purple { border-color: rgba(129,140,248,0.45); color: #c7d2fe; }
+
+  section {
+    margin-bottom: 44px;
+    scroll-margin-top: 24px;
+  }
+  h2 {
+    font-size: 1.4rem;
+    color: #fff;
+    margin: 0 0 16px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2 .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent);
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+  h3 {
+    font-size: 1.08rem;
+    color: #f1f5f9;
+    margin: 22px 0 10px;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 24px;
+    margin-bottom: 18px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .callout {
+    border-left: 4px solid var(--accent);
+    background: rgba(56, 189, 248, 0.08);
+    padding: 14px 18px;
+    border-radius: 0 10px 10px 0;
+    margin: 14px 0;
+    font-size: 0.95rem;
+  }
+  .callout.warn {
+    border-left-color: var(--amber);
+    background: rgba(251, 191, 36, 0.08);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 0.92rem;
+    background: var(--bg-card);
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  th, td {
+    padding: 11px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: #162235;
+    color: #cbd5e1;
+    font-weight: 600;
+    font-size: 0.85rem;
+    letter-spacing: 0.02em;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-tx { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); }
+  .badge-rx { background: rgba(129,140,248,0.18); color: #c7d2fe; border: 1px solid rgba(129,140,248,0.35); }
+
+  /* Packet Byte Diagram */
+  .pkt-wrap {
+    margin: 14px 0 22px;
+  }
+  .pkt-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: #f8fafc;
+  }
+  .pkt-bar {
+    display: flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg-code);
+  }
+  .pkt-field {
+    padding: 10px 8px;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+    flex-grow: 1;
+    min-width: 92px;
+  }
+  .pkt-field:last-child { border-right: none; }
+  .pkt-field .fname {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #fff;
+  }
+  .pkt-field .fmeta {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+  .pkt-field.hdr { background: rgba(56, 189, 248, 0.09); }
+  .pkt-field.res { background: rgba(148, 163, 184, 0.08); }
+  .pkt-field.evt { background: rgba(251, 191, 36, 0.12); }
+
+  ul.clean { padding-left: 20px; margin: 8px 0; }
+  ul.clean li { margin: 5px 0; }
+
+  @media (max-width: 920px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    aside.sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 24px 18px 60px; }
+  }
+
+  a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  h2 .num { flex: 0 0 28px; }
+  .card h3 { margin-top: 0; }
+  .card p:last-child { margin-bottom: 0; }
+  figcaption, .source { color: var(--text-muted); }
+  .source, figcaption { font-size: 0.88rem; }
+  .source { margin-top: 10px; }
+  .table-scroll { overflow-x: auto; }
+  .table-scroll table { min-width: 540px; }
+  .diagram {
+    margin: 14px 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--bg-code);
+  }
+  .diagram-node {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-card);
+  }
+  .diagram-node strong, .diagram-node small { display: block; }
+  .diagram-node small { margin-top: 3px; color: var(--text-muted); }
+  .client-node { border-color: var(--green); }
+  .diagram-host { border-color: var(--accent); background: #111c30; }
+  .diagram-label { color: #7dd3fc; margin: 0 0 12px; font-weight: 700; }
+  .diagram-pipeline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1fr);
+    gap: 6px;
+    align-items: stretch;
+  }
+  .diagram-arrow { align-self: center; justify-self: center; color: var(--accent); }
+  .diagram-pipeline code, .source code { overflow-wrap: anywhere; }
+  .game-node { border-color: var(--accent-2); }
+  .mailbox-node { border-color: var(--cyan); }
+  .display-node { border-color: var(--amber); }
+  .diagram-transfer { margin: 8px 0; padding-left: 12px; color: #7dd3fc; }
+  .diagram-transfer strong { margin-right: 0.5em; }
+  .diagram-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 10px;
+    color: var(--text-muted);
+    font-size: 0.84rem;
+  }
+  figcaption { margin-top: 10px; }
+  pre {
+    margin: 10px 0 16px;
+    padding: 12px 16px;
+    overflow: auto;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-code);
+    line-height: 1.55;
+  }
+  pre code { padding: 0; background: transparent; font-size: 0.86rem; }
+  .steps { margin: 8px 0; padding-left: 24px; }
+  .steps li { padding-left: 4px; margin: 7px 0; }
+  @media (max-width: 720px) {
+    .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 580px) {
+    header.hero { padding: 20px; }
+    header.hero h1 { font-size: 1.55rem; }
+    .card { padding: 16px; }
+    .diagram-pipeline { grid-template-columns: 1fr; }
+    .diagram-arrow { transform: rotate(90deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    nav a { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">EOS Final Project</div>
+    <div class="brand-sub">Dual Raspberry Pi 3B<br><code>threaded_server</code> 架構</div>
+    <nav aria-label="章節">
+      <ul>
+        <li><a href="#overview">1. 系統總覽與架構圖</a></li>
+        <li><a href="#programs">2. 各重要程式與模組職責</a></li>
+        <li><a href="#process-thread">3. Process 與 Thread 總覽</a></li>
+        <li><a href="#os-mechanisms">4. Mailbox、Mutex 與喚醒</a></li>
+        <li><a href="#packet-format">5. UDP 封包傳遞格式</a></li>
+        <li><a href="#packet-matrix">6. 執行緒資料交換</a></li>
+        <li><a href="#flowchart">7. 執行流程與驗證</a></li>
+        <li><a href="architecture_overview.html">原版 phase3_game 架構</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <header class="hero">
+      <h1>Dual Raspberry Pi UDP 對戰與搶答系統 — 雙執行緒架構</h1>
+      <p>Host 上的 <code>threaded_server</code> 將 UDP 收包與遊戲更新交給遊戲執行緒，SDL 主執行緒透過 mailbox 取出最新快照，將對戰畫面輸出到 HDMI。</p>
+      <div class="hero-pills">
+        <span class="pill blue">Host Pi · 192.168.77.2</span>
+        <span class="pill green">Client Pi · 192.168.77.1</span>
+        <span class="pill purple">直連 UDP · 47000</span>
+        <span class="pill amber">SDL2 · 30 / 60 FPS</span>
+        <span class="pill rose">遊戲模擬 · 60 Hz 固定步長</span>
+      </div>
+    </header>
+
+    <section id="overview">
+      <h2><span class="num" aria-hidden="true">1</span> 系統總覽與整體架構圖</h2>
+      <div class="callout">
+        <strong>Host 持有權威遊戲狀態。</strong> 兩台 Pi 以乙太網路直連。P2 鍵鼠事件由 Client 的 <code>phase5_client</code> 透過 UDP 送往 Host。P1 鍵鼠、搶答畫面與 HDMI 都接在 Host。
+      </div>
+
+      <figure class="diagram">
+        <div class="diagram-node client-node">
+          <strong>Client Pi · <code>phase5_client</code></strong>
+          <small>P2 鍵鼠 → Linux evdev → UDP Session 與輸入回報</small>
+        </div>
+        <div class="diagram-transfer"><strong>↕ UDP v1</strong> P2 輸入與作答送往 Host，握手與心跳回覆送回 Client</div>
+        <div class="diagram-node diagram-host">
+          <p class="diagram-label">Host Pi · <code>threaded_server</code> 行程</p>
+          <div class="diagram-pipeline">
+            <div class="diagram-node game-node">
+              <strong>Game thread</strong>
+              <small>接收 P1／P2 輸入，執行物理、HP 與搶答規則</small>
+            </div>
+            <span class="diagram-arrow" aria-hidden="true">⇄</span>
+            <div class="diagram-node mailbox-node">
+              <strong><code>DisplayMailbox</code></strong>
+              <small>Game → Display · <code>DisplayPacket</code></small>
+              <small>Display → Game · <code>LocalControls</code></small>
+            </div>
+            <span class="diagram-arrow" aria-hidden="true">⇄</span>
+            <div class="diagram-node display-node">
+              <strong>Display thread（主執行緒）</strong>
+              <small>擷取 P1 的 SDL 事件，把快照畫到 HDMI</small>
+            </div>
+          </div>
+          <div class="diagram-feedback">
+            <span>Game → 蜂鳴器（答對提示）</span>
+            <span>Display → 七段顯示器（P1／P2 HP）與音樂</span>
+          </div>
+        </div>
+        <figcaption>Mailbox 位於同一個 Host 行程的記憶體內。跨 Pi 的 UDP 收發由遊戲執行緒處理。</figcaption>
+      </figure>
+    </section>
+
+    <section id="programs">
+      <h2><span class="num" aria-hidden="true">2</span> 各重要程式與模組職責</h2>
+      <div class="grid-2">
+        <article class="card">
+          <h3><code>threaded_server</code> 啟動入口</h3>
+          <p><code>main()</code> 呼叫 <code>runThreadedServer()</code>，初始化 SDL 視窗與 Renderer。進入雙執行緒 <code>play()</code> 後，由 <code>GameThread</code> 建立遊戲工作執行緒。</p>
+          <p class="source"><a href="../host/app/threaded_server_main.cpp">threaded_server_main.cpp</a> · <a href="../host/app/phase3_main.cpp">phase3_main.cpp</a></p>
+        </article>
+        <article class="card">
+          <h3><code>Match</code> 與 <code>RemoteInput</code></h3>
+          <p><code>Match::advance()</code> 讀取輸入、處理連線與搶答，依 <code>FixedStep</code> 推進 <code>Simulation</code>。子彈碰到障礙物時移除，障礙物可以擋傷害。</p>
+          <p class="source"><a href="../host/network/remote_input.cpp">remote_input.cpp</a> · <a href="../host/app/fixed_step.hpp">fixed_step.hpp</a> · <a href="../common/game/simulation.cpp">simulation.cpp</a></p>
+        </article>
+        <article class="card">
+          <h3><code>DisplayMailbox</code> 與 SDL</h3>
+          <p>Mailbox 保留一份待取的遊戲快照，也合併待處理的 P1 控制。主執行緒透過 <code>SdlInput</code> 擷取控制，用 <code>ArenaRenderer</code> 與 <code>QuizOverlay</code> 繪製快照。</p>
+          <p class="source"><a href="../host/app/display_mailbox.hpp">display_mailbox.hpp</a> · <a href="../host/rendering/sdl_input.cpp">sdl_input.cpp</a> · <a href="../host/rendering/arena_renderer.cpp">arena_renderer.cpp</a></p>
+        </article>
+        <article class="card">
+          <h3><code>phase5_client</code> 與 Host GPIO</h3>
+          <p>Client 的 <code>evdev</code> 事件迴圈讀取鍵鼠，透過原有協定送出 P2 輸入及作答。Host 可用 <code>--sevenseg</code> 與 <code>--buzzer</code> 啟用兩組 GPIO 裝置。</p>
+          <p class="source"><a href="../client/network/phase5_client.cpp">phase5_client.cpp</a> · <a href="../Ctest.c">Ctest.c</a> · <a href="../buzzertest.c">buzzertest.c</a></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="process-thread">
+      <h2><span class="num" aria-hidden="true">3</span> Process 與 Thread 架構總覽</h2>
+      <p>在對戰與 <code>--demo</code> 模式，<code>threaded_server</code> 的應用程式有一個 SDL 主執行緒與一個遊戲執行緒。<code>phase5_client</code> 仍是 Client 上的獨立行程。</p>
+      <div class="table-scroll" role="region" aria-label="行程與執行緒分工" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">行程／執行緒</th><th scope="col">持有的狀態與資源</th><th scope="col">迴圈節奏</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Host · Game thread</th>
+              <td>唯一操作 <code>Match</code>、即時 <code>Simulation</code>、<code>QuizMatch</code>、<code>RemoteInput</code> 與 UDP socket。答對時可寫入對應蜂鳴器。</td>
+              <td>非阻塞收包後依 <code>FixedStep</code> 推進 60 Hz 模擬。延遲時每次最多補 4 個 tick，超出的計入 <code>dropped_tick_slots</code>。</td>
+            </tr>
+            <tr>
+              <th scope="row">Host · Display thread</th>
+              <td>持有 SDL 視窗、Renderer、本機 <code>SdlInput</code>、音樂及可選的七段顯示器。畫面讀取已取出的快照副本。</td>
+              <td>以 <code>--fps 30</code> 或 <code>--fps 60</code> 控制顯示節奏，預設 60。以最多 8 ms 的短等待回到 SDL 事件輪詢。</td>
+            </tr>
+            <tr>
+              <th scope="row">Client · Main thread</th>
+              <td>持有 P2 evdev 鍵鼠、輸入狀態與 Client UDP Session。</td>
+              <td><code>poll()</code> 同時關注 UDP 與鍵鼠 fd，預設每秒傳送 60 個輸入快照。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <strong>CPU 綁定是選用參數。</strong> <code>--game-cpu 1 --display-cpu 2</code> 可讓兩個執行緒分別綁到 CPU 1 與 CPU 2。預設由 Linux 排程器決定。
+      </div>
+    </section>
+
+    <section id="os-mechanisms">
+      <h2><span class="num" aria-hidden="true">4</span> Mailbox、Mutex 與喚醒</h2>
+      <div class="grid-2">
+        <article class="card">
+          <h3>發布最新快照</h3>
+          <ol class="steps">
+            <li>遊戲執行緒先在鎖外組出 <code>DisplayPacket</code>。</li>
+            <li><code>publish()</code> 持有 mutex，將快照交換到 <code>packet_</code>。若槽中已有快照，新的一份直接取代它。</li>
+            <li>離開臨界區後，呼叫 <code>notify_all()</code>。被取代的快照計入 <code>overwritten_packets</code>。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h3>等待並取出快照</h3>
+          <ol class="steps">
+            <li><code>takeUntil()</code> 在槽為空且尚未關閉時，以 condition variable 等到期限。等待會釋放 mutex。</li>
+            <li>喚醒後重新取得 mutex，並用 <code>while</code> 再檢查條件。取出快照時清空槽。</li>
+            <li>主執行緒在鎖外更新音樂和 HP，並呼叫 <code>SDL_RenderPresent()</code>。</li>
+          </ol>
+        </article>
+      </div>
+      <div class="callout">
+        <strong>同一把 mutex</strong> 保護快照槽、P1 控制、<code>closed_</code> 與 <code>failed_</code>。UDP I/O、遊戲更新、CPU 負載模擬及 SDL 繪圖都在 mailbox 的臨界區外執行。
+      </div>
+      <div class="table-scroll" role="region" aria-label="同步、計時與 GPIO 機制" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">機制</th><th scope="col">實作位置與用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">遊戲排程</th><td><code>waitUntilClosed()</code> 睡到下一個 tick 的期限或結束時間，關閉時提前喚醒。</td></tr>
+            <tr><th scope="row">執行緒結束</th><td>遊戲完成或發生例外時關閉 mailbox 並喚醒等待者。主執行緒離開對戰迴圈時，<code>GameThread</code> 解構函式執行 <code>close()</code> 與 <code>join()</code>。</td></tr>
+            <tr><th scope="row">Kernel GPIO</th><td>七段顯示驅動用 <code>display_lock</code> 保護 GPIO 寫入。蜂鳴器驅動收到脈衝命令後，以 <code>delayed_work</code> 在約 120 ms 後關閉輸出。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="packet-format">
+      <h2><span class="num" aria-hidden="true">5</span> UDP 封包傳遞格式</h2>
+      <p>Client 與 Game thread 使用 UDP Protocol v1。每份 Datagram 由固定 40 B 標頭與該類型的 Payload 組成，整數採 Big-Endian 網路位元組序。</p>
+      <div class="pkt-wrap" aria-label="UDP v1 共用標頭欄位">
+        <div class="pkt-title"><span>共用標頭（40 B）</span></div>
+        <div class="pkt-bar">
+          <div class="pkt-field hdr"><div class="fname">magic</div><div class="fmeta">0–1 · 2 B · 0x4450</div></div>
+          <div class="pkt-field hdr"><div class="fname">version</div><div class="fmeta">2 · 1 B · v1</div></div>
+          <div class="pkt-field hdr"><div class="fname">type</div><div class="fmeta">3 · 1 B</div></div>
+          <div class="pkt-field hdr"><div class="fname">payload_len</div><div class="fmeta">4–5 · 2 B</div></div>
+          <div class="pkt-field res"><div class="fname">reserved</div><div class="fmeta">6–7 · 2 B · 0</div></div>
+          <div class="pkt-field hdr"><div class="fname">session_id</div><div class="fmeta">8–15 · 8 B</div></div>
+          <div class="pkt-field hdr"><div class="fname">sequence</div><div class="fmeta">16–23 · 8 B</div></div>
+          <div class="pkt-field evt"><div class="fname">event_id</div><div class="fmeta">24–31 · 8 B</div></div>
+          <div class="pkt-field hdr"><div class="fname">timestamp_us</div><div class="fmeta">32–39 · 8 B</div></div>
+        </div>
+      </div>
+      <div class="table-scroll" role="region" aria-label="UDP 封包類型" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">類型</th><th scope="col">方向</th><th scope="col">總長</th><th scope="col">Payload 與用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>HELLO</code> (1)</th><td>Client → Game</td><td>48 B</td><td>Client 產生的 8 B <code>nonce</code>，用來請求 Session。</td></tr>
+            <tr><th scope="row"><code>WELCOME</code> (2)</th><td>Game → Client</td><td>48 B</td><td>回送 <code>nonce</code>，並在標頭附上 Host 核發的 Session ID。</td></tr>
+            <tr><th scope="row"><code>INPUT_STATE</code> (3)</th><td>Client → Game</td><td>46 B</td><td>按鍵遮罩、保留 byte、絕對瞄準座標 <code>aimX</code> 與 <code>aimY</code>。</td></tr>
+            <tr><th scope="row"><code>ANSWER_EVENT</code> (4)</th><td>Client → Game</td><td>58 B</td><td>事件種類、回合、題號與答案選項。事件 ID 位於標頭。</td></tr>
+            <tr><th scope="row"><code>HEARTBEAT</code> (6)</th><td>Client → Game</td><td>40 B</td><td>只有標頭，用於 Session 活性探測。</td></tr>
+            <tr><th scope="row"><code>HEARTBEAT_REPLY</code> (7)</th><td>Game → Client</td><td>57 B</td><td>回合 ID、搶答題號與目前階段。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="source"><a href="../common/protocol/input_packet.hpp">UDP 封包定義</a> · <a href="architecture_overview.html#packet-format">原版文件的 Payload 位元組配置</a></p>
+    </section>
+
+    <section id="packet-matrix">
+      <h2><span class="num" aria-hidden="true">6</span> 執行緒間傳遞哪些資料？</h2>
+      <p>Host 內部以值傳遞兩種 C++ 結構。它們由 mutex 保護的 mailbox 交接，UDP v1 封包則由 <code>RemoteInput</code> 負責編解碼與收發。</p>
+      <div class="table-scroll" role="region" aria-label="Mailbox 資料交換" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">方向</th><th scope="col">資料</th><th scope="col">欄位與交接規則</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Game → Display<br><span class="badge badge-tx">快照</span></th>
+              <td><code>DisplayPacket</code></td>
+              <td><code>tickId</code>、<code>GameState</code>、<code>QuizMatch</code>、P1/P2 輸入副本與 <code>Opponent</code> 狀態。只保留最新一份待取快照。</td>
+            </tr>
+            <tr>
+              <th scope="row">Display → Game<br><span class="badge badge-rx">本機輸入</span></th>
+              <td><code>LocalControls</code></td>
+              <td><code>held</code> 保留最新的按住狀態和瞄準座標。等待取用期間，短按射擊和 Enter 會保留，答案保留第一個待處理選項。失去視窗焦點時清除先前待處理的事件。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout warn">
+        <strong>兩個計數用途不同。</strong> <code>tickId</code> 是跨回合遞增的快照序號。<code>roundTick</code> 是目前回合的模擬步數，重開會歸零。一次更新可包含多個模擬 tick，也可在大廳或搶答暫停時發布畫面快照。
+      </div>
+    </section>
+
+    <section id="flowchart">
+      <h2><span class="num" aria-hidden="true">7</span> 對戰流程、啟動與驗證</h2>
+      <div class="card">
+        <h3>從連線到顯示</h3>
+        <ol class="steps">
+          <li><strong>建立 Session。</strong> Game thread 開啟 UDP socket。Client 以 <code>HELLO</code>、<code>WELCOME</code> 與心跳完成握手，再持續送出 <code>INPUT_STATE</code>。</li>
+          <li><strong>開始對戰。</strong> Display 收到 <code>remoteActive</code> 的快照後顯示 <code>P2 LIVE</code>。P1 按 Enter，主執行緒透過 <code>LocalControls</code> 送出開始請求。</li>
+          <li><strong>推進與呈現。</strong> Game 估算應執行的 tick、處理搶答並發布最新快照。Display 繪製收到的快照，並回報新的 P1 控制。約 250 ms 沒收到 P2 新輸入時，Host 清除 P2 按住的動作並保留準星。</li>
+          <li><strong>離開。</strong> Esc 或關閉視窗會讓主執行緒關閉 mailbox 並等待 Game thread 結束。到達 <code>--seconds</code> 的期限時，由 Game thread 通知 Display 結束。</li>
+        </ol>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h3>Host Pi 啟動</h3>
+          <p>在接 HDMI 的桌面終端機執行。P2 沿用 <code>phase5_client</code> 的啟動指令。</p>
+          <pre><code>cd ~/eos-threaded
+./build/threaded_server --listen 192.168.77.2 192.168.77.1 47000</code></pre>
+          <p>已設定 GPIO 裝置時，可加上 <code>--sevenseg --buzzer</code>。</p>
+          <p class="source"><a href="../README.md#雙執行緒-server">建置與啟動說明</a> · <a href="../README.md#phase-5-雙機-udp-對戰">P2 啟動方式</a></p>
+        </article>
+        <article class="card">
+          <h3>CPU 負載實驗</h3>
+          <pre><code>./build/threaded_server --demo --seconds 5 \
+  --game-cpu 1 --display-cpu 2 \
+  --game-work-ms 50 --display-work-ms 50</code></pre>
+          <p>預設兩邊的模擬負載都是 0。啟用後，Game 在每次更新後消耗指定的執行緒 CPU 時間，再發布快照。Display 先取快照，再消耗指定的 CPU 時間並繪圖。</p>
+        </article>
+      </div>
+
+      <h3>驗證與計數</h3>
+      <div class="table-scroll" role="region" aria-label="雙執行緒測試" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">CTest</th><th scope="col">驗證內容</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>phase3_threaded_slow_display</code></th><td>顯示每幀加上 50 ms CPU 負載。核對遊戲持續推進、快照有覆蓋且最後一份被繪出。</td></tr>
+            <tr><th scope="row"><code>phase5_threaded_network_game</code></th><td>使用真實 Host、Client 行程與 UDP loopback，檢查連線、掉線重連、輸入及扣血。</td></tr>
+            <tr><th scope="row"><code>phase7_threaded_network_quiz</code></th><td>由 UDP 送出搶答，確認出題期間的 tick 暫停，以及答案採計與 HP 變動。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>結束時，<code>game_updates</code> 是遊戲執行緒編配的更新序號數，<code>game_ticks</code> 是當前回合的步數。<code>display_frames</code> 是繪出的幀數，<code>last_tick_id</code> 是最後一幀所用的快照序號。</p>
+      <p><code>--verify</code> 執行共用的固定步長回放。使用下列指令執行雙執行緒的整合測試。</p>
+      <pre><code>(cd build-threaded &amp;&amp; ctest --output-on-failure -R threaded)</code></pre>
+      <p class="source"><a href="../CMakeLists.txt">CMake 測試設定</a> · <a href="../tests/integration/threaded_display_test.py">慢顯示測試</a></p>
+    </section>
+  </main>
+</div>
+</body>
+</html>

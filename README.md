@@ -212,6 +212,24 @@ Host 畫面出現 `P2 LIVE` 後按 **Enter**。兩人各用自己的 WASD、滑�
 
 要自動驗收，可在 Host 加 `--auto-start --seconds 15`，Client 改用 `--scripted --seconds 10` 取代裝置參數。Host 會在收到 P2 輸入後開始對戰，並在終端機輸出連線、輸入過期、勝負與計數。程式在普通未指定 `--listen` 時仍可跑 Phase 3 本機原型。 [Session 與封包規格](PROJECT_PLAN.md#5-udp-協定草案-v1)
 
+## 雙執行緒 Server
+
+在接 HDMI 的 Host 額外建置 `threaded_server`。Client 沿用上一節的 `phase5_client` 指令。
+
+```bash
+cmake -S . -B build-threaded -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_THREADED_SERVER=ON
+cmake --build build-threaded --parallel 2
+./build-threaded/threaded_server --listen 192.168.77.2 192.168.77.1 47000
+```
+
+遊戲執行緒接收 UDP 輸入、更新遊戲，並發布帶有遞增 `tickId` 的快照。主執行緒負責 SDL 輸入與繪圖，透過同一個 mailbox 傳回 P1 操作。快照只保留最新一份。顯示跟不上時，遊戲可繼續更新，舊快照會被覆蓋。
+
+可用以下指令在 Host 本機測試雙執行緒的 CPU 負載。`--game-cpu 1 --display-cpu 2` 可指定 CPU。結束時會輸出遊戲 tick、顯示幀數及快照覆蓋次數。使用 `(cd build-threaded && ctest --output-on-failure -R threaded)` 執行雙執行緒的自動測試。
+
+```bash
+./build-threaded/threaded_server --demo --seconds 5 --game-work-ms 50 --display-work-ms 50
+```
+
 ## EOS 雙人搶答
 
 用上節的 Host 與 Client 指令啟動兩人對戰。更新程式後，兩端都要重新建置。Host 畫面有雙方答對數和剩餘時間。

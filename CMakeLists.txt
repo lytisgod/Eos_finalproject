@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(DUAL_RPI_BUILD_HOST "Build targets that require the Host's SDL2 development packages" ON)
+option(DUAL_RPI_BUILD_THREADED_SERVER "Also build the two-thread Host server" OFF)
 
 include(CTest)
 
@@ -93,7 +94,7 @@ if(DUAL_RPI_BUILD_HOST)
     add_executable(sdl2_smoke tests/smoke/sdl2_smoke.cpp)
     target_link_libraries(sdl2_smoke PRIVATE ${EOS_SDL2_TARGET})
 
-    add_executable(phase3_game
+    set(EOS_HOST_SOURCES
         host/app/phase3_main.cpp
         host/network/remote_input.cpp
         host/rendering/arena_renderer.cpp
@@ -101,8 +102,17 @@ if(DUAL_RPI_BUILD_HOST)
         host/rendering/quiz_overlay.cpp
         host/rendering/sdl_input.cpp
     )
+    add_executable(phase3_game ${EOS_HOST_SOURCES})
     target_link_libraries(phase3_game PRIVATE eos_game eos_session_transport ${EOS_SDL2_TARGET}
         ${EOS_SDL2_IMAGE_TARGET} SDL2_mixer::SDL2_mixer)
+
+    if(DUAL_RPI_BUILD_THREADED_SERVER)
+        find_package(Threads REQUIRED)
+        add_executable(threaded_server host/app/threaded_server_main.cpp ${EOS_HOST_SOURCES})
+        target_compile_definitions(threaded_server PRIVATE EOS_THREADED_SERVER)
+        target_link_libraries(threaded_server PRIVATE eos_game eos_session_transport ${EOS_SDL2_TARGET}
+            ${EOS_SDL2_IMAGE_TARGET} SDL2_mixer::SDL2_mixer Threads::Threads)
+    endif()
 
     set(EOS_GAME_ASSET_DIRS "${CMAKE_CURRENT_BINARY_DIR}/assets")
     foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
@@ -143,6 +153,23 @@ if(DUAL_RPI_BUILD_HOST)
                 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
                 TIMEOUT 32
             )
+            if(DUAL_RPI_BUILD_THREADED_SERVER)
+                add_test(NAME phase5_threaded_network_game
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/phase5_test.py"
+                        "$<TARGET_FILE:threaded_server>" "$<TARGET_FILE:phase5_client>"
+                )
+                add_test(NAME phase7_threaded_network_quiz
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/phase7_quiz_test.py"
+                        "$<TARGET_FILE:threaded_server>"
+                )
+                add_test(NAME phase3_threaded_slow_display
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/threaded_display_test.py"
+                        "$<TARGET_FILE:threaded_server>"
+                )
+                set_tests_properties(phase3_threaded_slow_display phase5_threaded_network_game phase7_threaded_network_quiz
+                    PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;PYTHONDONTWRITEBYTECODE=1" TIMEOUT 32
+                )
+            endif()
         endif()
     endif()
 endif()

@@ -3,6 +3,7 @@
 #include "common/input/quiz_layout.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace eos::host {
 namespace {
@@ -109,12 +110,16 @@ InputState SdlInput::snapshot() const
 InputState SdlInput::takeSnapshot()
 {
     auto buttons = held_;
-    if (firePressed_) {
+    if (takeFirePress()) {
         // Preserve a click whose press and release arrived between simulation ticks.
         buttons |= InputState::fire;
-        firePressed_ = false;
     }
     return game::inputAt(aim_, buttons);
+}
+
+bool SdlInput::takeFirePress()
+{
+    return std::exchange(firePressed_, false);
 }
 
 bool SdlInput::takeStartRequest()

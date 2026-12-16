@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace eos::game {
 namespace {
@@ -11,6 +12,7 @@ constexpr double movementPerTick = 222.0 / ticksPerSecond;
 constexpr double projectileSpeedPerTick = 840.0 / ticksPerSecond;
 constexpr int projectileLifetime = 90;
 constexpr int shotInterval = 3 * ticksPerSecond / 2;
+constexpr double noContact = std::numeric_limits<double>::infinity();
 
 Vec2 operator+(Vec2 a, Vec2 b) { return {a.x + b.x, a.y + b.y}; }
 Vec2 operator-(Vec2 a, Vec2 b) { return {a.x - b.x, a.y - b.y}; }
@@ -79,13 +81,57 @@ void moveAndAim(Player& player, InputState input)
     }
 }
 
-bool hitPlayer(Vec2 start, Vec2 end, Vec2 target)
+double circleContact(Vec2 start, Vec2 travel, Vec2 center, double radius)
 {
-    const auto travel = end - start;
-    const auto fraction = std::clamp(dot(target - start, travel) / dot(travel, travel), 0.0, 1.0);
-    const auto separation = target - (start + travel * fraction);
-    constexpr double radius = playerRadius + projectileRadius;
-    return dot(separation, separation) <= radius * radius;
+    const auto towardsCenter = center - start;
+    const auto travelSquared = dot(travel, travel);
+    const auto closest = dot(towardsCenter, travel) / travelSquared;
+    const auto separation = towardsCenter - travel * closest;
+    const auto reachSquared = radius * radius - dot(separation, separation);
+    if (reachSquared < 0) {
+        return noContact;
+    }
+    const auto reach = std::sqrt(reachSquared / travelSquared);
+    const auto first = std::max(0.0, closest - reach);
+    return first <= std::min(1.0, closest + reach) ? first : noContact;
+}
+
+bool clipAxis(double start, double travel, double low, double high, double& first, double& last)
+{
+    if (travel == 0) {
+        return start >= low && start <= high;
+    }
+    const auto entry = (low - start) / travel;
+    const auto exit = (high - start) / travel;
+    first = std::max(first, std::min(entry, exit));
+    last = std::min(last, std::max(entry, exit));
+    return first <= last;
+}
+
+bool hitsObstacle(Vec2 start, Vec2 travel, const Obstacle& obstacle, double limit)
+{
+    const double left = obstacle.x;
+    const double right = obstacle.x + obstacle.width;
+    const double top = obstacle.y;
+    const double bottom = obstacle.y + obstacle.height;
+    constexpr double radius = projectileRadius;
+    const auto crossesBox = [&](double xMin, double xMax, double yMin, double yMax) {
+        double first = 0;
+        double last = limit;
+        return clipAxis(start.x, travel.x, xMin, xMax, first, last) &&
+               clipAxis(start.y, travel.y, yMin, yMax, first, last);
+    };
+    if (!crossesBox(left - radius, right + radius, top - radius, bottom + radius)) {
+        return false;
+    }
+
+    // Expanding the obstacle by the projectile radius gives two strips and four rounded corners.
+    const std::array corners{Vec2{left, top}, Vec2{right, top}, Vec2{left, bottom}, Vec2{right, bottom}};
+    return crossesBox(left - radius, right + radius, top, bottom) ||
+           crossesBox(left, right, top - radius, bottom + radius) ||
+           std::any_of(corners.begin(), corners.end(), [&](Vec2 corner) {
+               return circleContact(start, travel, corner, radius) <= limit;
+           });
 }
 
 }  // namespace
@@ -174,8 +220,19 @@ void Simulation::step(const std::array<InputState, 2>& input)
     const auto expired = std::remove_if(projectiles.begin(), projectiles.end(), [&](Projectile& projectile) {
         const auto next = projectile.position + projectile.velocity;
         const auto offset = projectile.longitudinalOffset();
+        const auto start = projectile.position - offset;
+        const auto travel = next + offset - start;
         const auto target = 1 - projectile.owner;
-        if (hitPlayer(projectile.position - offset, next + offset, state_.players[target].position)) {
+        const auto playerContact = circleContact(start, travel, state_.players[target].position,
+                                                 playerRadius + projectileRadius);
+        // Cover prevents damage when the projectile reaches it at or before the player.
+        const auto limit = std::min(1.0, playerContact);
+        if (std::any_of(obstacles.begin(), obstacles.end(), [&](const Obstacle& obstacle) {
+                return hitsObstacle(start, travel, obstacle, limit);
+            })) {
+            return true;
+        }
+        if (playerContact <= 1.0) {
             if (state_.players[target].shield) {
                 state_.players[target].shield = false;
             } else {

@@ -25,6 +25,25 @@ std::u32string number(unsigned value)
     return std::u32string(text.begin(), text.end());
 }
 
+const quiz_font::Glyph* findGlyph(char32_t code)
+{
+    using namespace quiz_font;
+    const auto* found = std::lower_bound(std::begin(glyphs), std::end(glyphs), code,
+                                         [](const auto& glyph, auto ch) { return glyph.code < ch; });
+    return found != std::end(glyphs) && found->code == code ? found : nullptr;
+}
+
+int textAdvance(std::u32string_view label)
+{
+    int advance = 0;
+    for (const auto ch : label) {
+        if (const auto* glyph = findGlyph(ch)) {
+            advance += glyph->advance;
+        }
+    }
+    return advance;
+}
+
 SDL_Texture* createFont(SDL_Renderer* renderer)
 {
     using namespace quiz_font;
@@ -63,27 +82,27 @@ QuizOverlay::QuizOverlay(SDL_Renderer* renderer)
 {
 }
 
-void QuizOverlay::text(std::u32string_view label, int x, int y, int maxWidth, SDL_Color color)
+void QuizOverlay::text(std::u32string_view label, int x, int y, int maxWidth, SDL_Color color, int scale)
 {
     using namespace quiz_font;
     ok_ = SDL_SetTextureColorMod(font_.get(), color.r, color.g, color.b) == 0 && ok_;
     const int left = x;
     for (const auto ch : label) {
-        const auto* found = std::lower_bound(std::begin(glyphs), std::end(glyphs), ch,
-                                             [](const auto& glyph, auto code) { return glyph.code < code; });
-        if (found == std::end(glyphs) || found->code != ch) {
+        const auto* found = findGlyph(ch);
+        if (!found) {
             ok_ = false;
             continue;
         }
-        if (x > left && x + found->advance > left + maxWidth) {
+        const auto advance = found->advance * scale;
+        if (x > left && x + advance > left + maxWidth) {
             x = left;
-            y += height;
+            y += height * scale;
         }
         const auto index = static_cast<int>(found - std::begin(glyphs));
         const SDL_Rect source{index % columns * width, index / columns * height, width, height};
-        const SDL_Rect destination{x, y, width, height};
+        const SDL_Rect destination{x, y, width * scale, height * scale};
         ok_ = SDL_RenderCopy(renderer_, font_.get(), &source, &destination) == 0 && ok_;
-        x += found->advance;
+        x += advance;
     }
 }
 
@@ -133,7 +152,11 @@ bool QuizOverlay::draw(const game::QuizMatch& quiz, const game::GameState& state
         outline(bounds, border);
         text(U"EOS 搶答", bounds.x + 24, bounds.y + 15, 220, cyan);
         if (!quiz.acceptsAnswers(now)) {
-            text(U"準備搶答", bounds.x + 24, bounds.y + 70, 680, pale);
+            constexpr std::u32string_view label = U"準備搶答";
+            constexpr int scale = 3;
+            const int x = bounds.x + (bounds.w - textAdvance(label) * scale) / 2;
+            const int y = bounds.y + (bounds.h - quiz_font::height * scale) / 2;
+            text(label, x, y, bounds.w, pale, scale);
             return ok_;
         }
         const auto& question = quizQuestions[prompt->index];

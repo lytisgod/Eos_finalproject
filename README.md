@@ -42,7 +42,7 @@ bash scripts/collect_pi_info.sh > phase0-reports/hardware.txt
 在該板的桌面終端機執行。若兩台都能作為候選 Host，可以依序使用同一個螢幕和同一套測試。
 
 ```bash
-sudo apt install libsdl2-dev
+sudo apt install libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev
 
 mkdir -p phase0-reports
 cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=ON
@@ -110,7 +110,7 @@ Phase 2 封包固定為 46 bytes，使用大端序的 v1 `INPUT_STATE` 和診斷
 
 ## Phase 3 SDL2 本機對戰原型
 
-在接 HDMI 的 Host 專案目錄建置。Host 需要 `libsdl2-dev`。這一階段由 Host 模擬第二位玩家。
+在 Host 專案目錄建置。Host 需要 `libsdl2-dev`、`libsdl2-image-dev`（2.6 以上）與 `libsdl2-mixer-dev`。在電腦上也能執行本機模式，由程式模擬第二位玩家。
 
 ```bash
 cmake -S . -B build-phase3 -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=ON
@@ -135,6 +135,10 @@ cmake --build build-phase3 --parallel 2
 ```
 
 `--demo` 自動重播兩位玩家的操作，結束後按 Enter 可再播一次。`--verify` 使用隱藏 SDL2 視窗，將同一組輸入以兩種畫面節奏重播，核對位置、HP、子彈和勝負。預期顯示 `replay_status=PASS`。單元測試另涵蓋對角移動、邊界、扣血、冷卻、平局、重開及跳過過期 tick。
+
+P1 與 P2 使用 `pro_p1.gif` 和 `pro_p2.gif`。有勝負時，左半邊對應 P1，右半邊對應 P2，各自顯示 `winner.gif` 或 `loser.gif`。每局結算時播放一次 `result_music.mp3`，按 Enter 重開時停止。CMake 會把素材複製到執行檔旁的 `assets/`，移動執行檔時請一起帶上該資料夾。
+
+對戰場地使用 `arena_background.png`，兩位玩家的 `gum.jpg` 槍口會隨射擊方向轉動。從開局到結算前，`bgm.ogg` 持續循環播放。進入結算時切換到 `result_music.mp3`。
 
 ## Phase 4 Client 鍵鼠診斷
 

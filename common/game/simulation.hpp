@@ -28,6 +28,22 @@ struct Vec2 {
     double y = 0;
 };
 
+struct Obstacle {
+    int x;
+    int y;
+    int width;
+    int height;
+};
+
+inline constexpr std::array<Obstacle, 6> obstacles{{
+    {(arenaWidth - 54) / 2, 98, 54, 30},
+    {266, 265, 44, 32},
+    {arenaWidth - 266 - 44, 265, 44, 32},
+    {216, 123, 36, 28},
+    {arenaWidth - 216 - 36, 123, 36, 28},
+    {(arenaWidth - 40) / 2, 329, 40, 28},
+}};
+
 struct Player {
     Vec2 position;
     Vec2 aim;

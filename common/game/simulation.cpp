@@ -36,13 +36,42 @@ int axis(std::uint8_t buttons, std::uint8_t positive, std::uint8_t negative)
     return (buttons & positive ? 1 : 0) - (buttons & negative ? 1 : 0);
 }
 
+double moveAlongAxis(double position, double destination, double across, bool horizontal)
+{
+    constexpr double contactTolerance = 1e-9;
+    for (const auto& obstacle : obstacles) {
+        const double nearSide = horizontal ? obstacle.x : obstacle.y;
+        const double farSide = nearSide + (horizontal ? obstacle.width : obstacle.height);
+        const double acrossStart = horizontal ? obstacle.y : obstacle.x;
+        const double acrossEnd = acrossStart + (horizontal ? obstacle.height : obstacle.width);
+        const double gap = across - std::clamp(across, acrossStart, acrossEnd);
+        if (std::abs(gap) >= playerRadius - contactTolerance) {
+            continue;
+        }
+
+        // At this perpendicular coordinate, the player's circle extends this far along the movement axis.
+        const double reach = std::sqrt(playerRadius * playerRadius - gap * gap);
+        const double nearContact = nearSide - reach;
+        const double farContact = farSide + reach;
+        if (position <= nearContact + contactTolerance) {
+            destination = std::min(destination, nearContact);
+        } else if (position >= farContact - contactTolerance) {
+            destination = std::max(destination, farContact);
+        }
+    }
+    return destination;
+}
+
 void moveAndAim(Player& player, InputState input)
 {
     const Vec2 movement{static_cast<double>(axis(input.buttons, InputState::right, InputState::left)),
                         static_cast<double>(axis(input.buttons, InputState::down, InputState::up))};
     const auto destination = player.position + normalized(movement) * movementPerTick;
-    player.position = {std::clamp(destination.x, playerRadius, arenaWidth - playerRadius),
-                       std::clamp(destination.y, playerRadius, arenaHeight - playerRadius)};
+    const double boundedX = std::clamp(destination.x, playerRadius, arenaWidth - playerRadius);
+    const double boundedY = std::clamp(destination.y, playerRadius, arenaHeight - playerRadius);
+    // Resolve each axis separately so movement parallel to a blocked side can continue.
+    player.position.x = moveAlongAxis(player.position.x, boundedX, player.position.y, true);
+    player.position.y = moveAlongAxis(player.position.y, boundedY, player.position.x, false);
     player.aim = {input.aimX * (arenaWidth / inputMaximum), input.aimY * (arenaHeight / inputMaximum)};
     const auto direction = normalized(player.aim - player.position);
     if (dot(direction, direction) > 0) {

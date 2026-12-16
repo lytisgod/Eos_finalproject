@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EOS Final Project — 雙機 Raspberry Pi 系統架構與程式總覽</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --bg-card: #1e293b;
+    --bg-card-alt: #162032;
+    --bg-code: #0b1120;
+    --border: #334155;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --cyan: #22d3ee;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    background: rgba(56, 189, 248, 0.12);
+    color: #bae6fd;
+    padding: 0.12em 0.4em;
+    border-radius: 5px;
+    font-size: 0.88em;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    min-height: 100vh;
+  }
+  aside.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: #0b1222;
+    border-right: 1px solid var(--border);
+    padding: 24px 18px;
+  }
+  .brand {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 4px;
+    letter-spacing: 0.02em;
+  }
+  .brand-sub {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  nav ul { list-style: none; padding: 0; margin: 0; }
+  nav li { margin: 4px 0; }
+  nav a {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    transition: background 0.15s, color 0.15s;
+  }
+  nav a:hover {
+    background: rgba(56, 189, 248, 0.12);
+    color: #fff;
+    text-decoration: none;
+  }
+  main {
+    padding: 36px 48px 80px;
+    max-width: 1220px;
+    width: 100%;
+  }
+  header.hero {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 32px;
+    box-shadow: var(--shadow);
+  }
+  header.hero h1 {
+    margin: 0 0 10px;
+    font-size: 1.9rem;
+    color: #fff;
+  }
+  header.hero p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 1rem;
+  }
+  .hero-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.7);
+    color: #cbd5e1;
+  }
+  .pill.blue { border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
+  .pill.green { border-color: rgba(52,211,153,0.45); color: #6ee7b7; }
+  .pill.amber { border-color: rgba(251,191,36,0.45); color: #fde68a; }
+  .pill.rose { border-color: rgba(251,113,133,0.45); color: #fda4af; }
+  .pill.purple { border-color: rgba(129,140,248,0.45); color: #c7d2fe; }
+
+  section {
+    margin-bottom: 44px;
+    scroll-margin-top: 24px;
+  }
+  h2 {
+    font-size: 1.4rem;
+    color: #fff;
+    margin: 0 0 16px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2 .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent);
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+  h3 {
+    font-size: 1.08rem;
+    color: #f1f5f9;
+    margin: 22px 0 10px;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 24px;
+    margin-bottom: 18px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 18px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+  }
+  .callout {
+    border-left: 4px solid var(--accent);
+    background: rgba(56, 189, 248, 0.08);
+    padding: 14px 18px;
+    border-radius: 0 10px 10px 0;
+    margin: 14px 0;
+    font-size: 0.95rem;
+  }
+  .callout.warn {
+    border-left-color: var(--amber);
+    background: rgba(251, 191, 36, 0.08);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 0.92rem;
+    background: var(--bg-card);
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  th, td {
+    padding: 11px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: #162235;
+    color: #cbd5e1;
+    font-weight: 600;
+    font-size: 0.85rem;
+    letter-spacing: 0.02em;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-yes { background: rgba(52,211,153,0.18); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.35); }
+  .badge-no { background: rgba(148,163,184,0.14); color: #94a3b8; border: 1px solid rgba(148,163,184,0.3); }
+  .badge-indirect { background: rgba(251,191,36,0.16); color: #fde68a; border: 1px solid rgba(251,191,36,0.35); }
+  .badge-tx { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); }
+  .badge-rx { background: rgba(129,140,248,0.18); color: #c7d2fe; border: 1px solid rgba(129,140,248,0.35); }
+
+  /* Packet Byte Diagram */
+  .pkt-wrap {
+    margin: 14px 0 22px;
+  }
+  .pkt-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: #f8fafc;
+  }
+  .pkt-bar {
+    display: flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg-code);
+  }
+  .pkt-field {
+    padding: 10px 8px;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+    flex-grow: 1;
+    min-width: 92px;
+  }
+  .pkt-field:last-child { border-right: none; }
+  .pkt-field .fname {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #fff;
+  }
+  .pkt-field .fmeta {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+  .pkt-field.hdr { background: rgba(56, 189, 248, 0.09); }
+  .pkt-field.pay { background: rgba(52, 211, 153, 0.11); }
+  .pkt-field.res { background: rgba(148, 163, 184, 0.08); }
+  .pkt-field.evt { background: rgba(251, 191, 36, 0.12); }
+
+  .svg-box {
+    background: #0b1120;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    overflow-x: auto;
+    margin: 14px 0;
+  }
+  .svg-box svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+  }
+  ul.clean { padding-left: 20px; margin: 8px 0; }
+  ul.clean li { margin: 5px 0; }
+
+  @media (max-width: 920px) {
+    .layout { grid-template-columns: 1fr; }
+    aside.sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 24px 18px 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">EOS Final Project</div>
+    <div class="brand-sub">Dual Raspberry Pi 3B<br>UDP 對戰與搶答系統解析</div>
+    <nav>
+      <ul>
+        <li><a href="#overview">1. 系統總覽與架構圖</a></li>
+        <li><a href="#programs">2. 各重要程式與模組職責</a></li>
+        <li><a href="#process-thread">3. Process 與 Thread 總覽</a></li>
+        <li><a href="#os-mechanisms">4. IPC / Mutex / Semaphore / Timer / Interrupt / Signal</a></li>
+        <li><a href="#packet-format">5. UDP 封包傳遞格式 (v1)</a></li>
+        <li><a href="#packet-matrix">6. 各行程收發封包對照表</a></li>
+        <li><a href="#flowchart">7. 完整互動與事件流程圖</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <header class="hero">
+      <h1>Dual Raspberry Pi UDP 對戰與搶答系統 — 程式架構總整理</h1>
+      <p>
+        本文件完整梳理 <code>EOS_final_project</code> 的重要程式碼、行程與執行緒模型、作業系統核心機制（IPC、Mutex、Semaphore、Timer、Interrupt、Signal）、UDP v1 二進位封包格式，以及 Host / Client / Kernel Driver 之間的完整運作流程。
+      </p>
+      <div class="hero-pills">
+        <span class="pill blue">Host Pi: 192.168.77.2 (phase3_game)</span>
+        <span class="pill green">Client Pi: 192.168.77.1 (phase5_client)</span>
+        <span class="pill purple">Ethernet Direct UDP :47000</span>
+        <span class="pill amber">Kernel Modules: sevenseg.ko &amp; buzzer.ko</span>
+        <span class="pill rose">單執行緒事件迴圈 + 60 Hz Fixed Step</span>
+      </div>
+    </header>
+
+    <!-- 1. Overview -->
+    <section id="overview">
+      <h2><span class="num">1</span> 系統總覽與整體架構圖</h2>
+      <div class="callout">
+        <strong>一句話總結：</strong>
+        這是一個「<strong>Host 權威（Authoritative Host）</strong>」的雙機對戰與 EOS 搶答系統。兩台 Raspberry Pi 3B 透過乙太網路線直連（<code>/30</code> 靜態 IPv4）；<strong>Client Pi</strong> 不跑遊戲邏輯也不開視窗，只用 Linux <code>evdev</code> 讀取 P2 的 USB 鍵鼠，以 <strong>60 Hz</strong> 透過 UDP 送給 Host；<strong>Host Pi</strong> 同時讀取本地 P1 的 SDL2 鍵鼠與遠端 P2 的 UDP 封包，執行 60 Hz 物理模擬與 100 秒搶答規則、透過 SDL2 輸出 HDMI 畫面，並經由自寫的 Linux Character Device 驅動控制 <strong>兩顆七段顯示器（顯示 HP）</strong> 與 <strong>兩顆蜂鳴器（搶答答對音效）</strong>。
+      </div>
+
+      <div class="svg-box">
+        <svg viewBox="0 0 1060 470" width="1040" height="460" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+            </marker>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+            </marker>
+            <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8"/>
+            </marker>
+          </defs>
+
+          <!-- Client Pi Box -->
+          <rect x="18" y="18" width="330" height="432" rx="14" fill="#111c30" stroke="#34d399" stroke-width="2"/>
+          <text x="36" y="46" fill="#6ee7b7" font-size="15" font-weight="700">Client Pi 3B (192.168.77.1)</text>
+          <text x="36" y="64" fill="#94a3b8" font-size="11.5">Headless 無視窗，負責 P2 輸入擷取與網路上報</text>
+
+          <!-- USB HID -->
+          <rect x="38" y="84" width="290" height="58" rx="9" fill="#1e293b" stroke="#475569"/>
+          <text x="52" y="106" fill="#f1f5f9" font-size="12.5" font-weight="600">USB 鍵盤 / 滑鼠 (P2)</text>
+          <text x="52" y="125" fill="#94a3b8" font-size="11">/dev/input/by-id/* (Linux evdev 驅動)</text>
+
+          <!-- phase5_client process -->
+          <rect x="38" y="172" width="290" height="256" rx="10" fill="#0f2537" stroke="#34d399" stroke-dasharray="5,3"/>
+          <text x="52" y="196" fill="#6ee7b7" font-size="13" font-weight="700">Process: phase5_client (單執行緒)</text>
+
+          <rect x="54" y="210" width="258" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+          <text x="66" y="230" fill="#e2e8f0" font-size="12" font-weight="600">EvdevInput + EvdevState</text>
+          <text x="66" y="247" fill="#94a3b8" font-size="10.5">read() / ioctl(EVIOCGKEY) / SYN_DROPPED 恢復</text>
+          <text x="66" y="262" fill="#94a3b8" font-size="10.5">轉為 buttons bitmask + 0..65535 aimX/Y + 1/2/3</text>
+
+          <rect x="54" y="286" width="258" height="56" rx="8" fill="#1e293b" stroke="#334155"/>
+          <text x="66" y="306" fill="#e2e8f0" font-size="12" font-weight="600">poll() 事件多工迴圈 (3 fds)</text>
+          <text x="66" y="324" fill="#94a3b8" font-size="10.5">同時等 UDP socket + kbd fd + mouse fd + timeout</text>
+
+          <rect x="54" y="356" width="258" height="56" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+          <text x="66" y="376" fill="#7dd3fc" font-size="12" font-weight="600">ClientLink (SessionSocket)</text>
+          <text x="66" y="394" fill="#94a3b8" font-size="10.5">UDP non-blocking socket · SIGINT/SIGTERM 安全停機</text>
+
+          <!-- Arrow USB -> EvdevInput -->
+          <line x1="183" y1="142" x2="183" y2="208" stroke="#34d399" stroke-width="2" marker-end="url(#arr-green)"/>
+          <text x="192" y="164" fill="#6ee7b7" font-size="10.5">struct input_event</text>
+
+          <!-- Host Pi Box -->
+          <rect x="500" y="18" width="542" height="432" rx="14" fill="#111c30" stroke="#38bdf8" stroke-width="2"/>
+          <text x="518" y="46" fill="#7dd3fc" font-size="15" font-weight="700">Host Pi 3B (192.168.77.2)</text>
+          <text x="518" y="64" fill="#94a3b8" font-size="11.5">權威主機：遊戲模擬、搶答裁判、HDMI 繪圖、GPIO 核心驅動</text>
+
+          <!-- phase3_game process -->
+          <rect x="518" y="84" width="320" height="344" rx="10" fill="#12213a" stroke="#38bdf8" stroke-dasharray="5,3"/>
+          <text x="532" y="106" fill="#7dd3fc" font-size="13" font-weight="700">Process: phase3_game (單執行緒)</text>
+
+          <rect x="534" y="120" width="288" height="52" rx="8" fill="#1e293b" stroke="#334155"/>
+          <text x="546" y="140" fill="#e2e8f0" font-size="12" font-weight="600">SdlInput (P1 本機鍵鼠)</text>
+          <text x="546" y="158" fill="#94a3b8" font-size="10.5">SDL_PollEvent · WASD / 滑鼠 / 1-3 / Enter / Esc</text>
+
+          <rect x="534" y="184" width="288" height="58" rx="8" fill="#1e293b" stroke="#818cf8"/>
+          <text x="546" y="204" fill="#c7d2fe" font-size="12" font-weight="600">RemoteInput (P2 遠端 Session)</text>
+          <text x="546" y="220" fill="#94a3b8" font-size="10.5">UDP :47000 non-blocking · 每迴圈最多收 64 包</text>
+          <text x="546" y="235" fill="#94a3b8" font-size="10.5">250ms stale 停動作 / 2s session 過期</text>
+
+          <rect x="534" y="254" width="288" height="72" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+          <text x="546" y="274" fill="#7dd3fc" font-size="12" font-weight="600">Simulation + QuizMatch + FixedStep</text>
+          <text x="546" y="292" fill="#94a3b8" font-size="10.5">60 Hz 固定步長模擬 (物理、子彈、HP、冷卻)</text>
+          <text x="546" y="308" fill="#94a3b8" font-size="10.5">100s 倒數 · 第 20/40/60/80s 出題暫停並搶答</text>
+
+          <rect x="534" y="338" width="288" height="76" rx="8" fill="#1e293b" stroke="#334155"/>
+          <text x="546" y="358" fill="#e2e8f0" font-size="12" font-weight="600">ArenaRenderer + QuizOverlay + GPIO Client</text>
+          <text x="546" y="375" fill="#94a3b8" font-size="10.5">SDL2 HDMI 輸出 (30/60 FPS) + sleep_until()</text>
+          <text x="546" y="392" fill="#fde68a" font-size="10.5">write() → /dev/sevenseg{,2} &amp; /dev/buzzer{,2}</text>
+
+          <!-- Kernel Space Box on Host -->
+          <rect x="854" y="84" width="172" height="344" rx="10" fill="#23192d" stroke="#fbbf24" stroke-width="1.5"/>
+          <text x="866" y="106" fill="#fde68a" font-size="12.5" font-weight="700">Linux Kernel Space</text>
+
+          <rect x="866" y="126" width="148" height="122" rx="8" fill="#1e293b" stroke="#fbbf24"/>
+          <text x="876" y="146" fill="#fde68a" font-size="11.5" font-weight="700">sevenseg.ko (Ctest.c)</text>
+          <text x="876" y="164" fill="#cbd5e1" font-size="10">/dev/sevenseg (P1)</text>
+          <text x="876" y="179" fill="#cbd5e1" font-size="10">/dev/sevenseg2 (P2)</text>
+          <text x="876" y="198" fill="#94a3b8" font-size="10">• DEFINE_MUTEX</text>
+          <text x="876" y="213" fill="#94a3b8" font-size="10">• 14 支 GPIO 輸出</text>
+          <text x="876" y="228" fill="#94a3b8" font-size="10">• 寫入 '0'..'9'</text>
+
+          <rect x="866" y="268" width="148" height="146" rx="8" fill="#1e293b" stroke="#fb7185"/>
+          <text x="876" y="288" fill="#fda4af" font-size="11.5" font-weight="700">buzzer.ko (buzzertest)</text>
+          <text x="876" y="306" fill="#cbd5e1" font-size="10">/dev/buzzer (GPIO 19)</text>
+          <text x="876" y="321" fill="#cbd5e1" font-size="10">/dev/buzzer2 (GPIO 21)</text>
+          <text x="876" y="340" fill="#94a3b8" font-size="10">• per-device mutex</text>
+          <text x="876" y="355" fill="#94a3b8" font-size="10">• delayed_work (120ms)</text>
+          <text x="876" y="370" fill="#94a3b8" font-size="10">• kworker 自動關閉</text>
+          <text x="876" y="385" fill="#94a3b8" font-size="10">• 寫入 'b' / '1' / '0'</text>
+
+          <!-- Network Arrows between Client and Host -->
+          <line x1="348" y1="210" x2="532" y2="210" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+          <text x="364" y="196" fill="#7dd3fc" font-size="10.5" font-weight="600">HELLO / HEARTBEAT</text>
+          <text x="364" y="226" fill="#7dd3fc" font-size="10.5" font-weight="600">INPUT_STATE (60Hz) / ANSWER</text>
+
+          <line x1="532" y1="265" x2="348" y2="265" stroke="#818cf8" stroke-width="2.2" marker-end="url(#arr-purple)"/>
+          <text x="370" y="255" fill="#c7d2fe" font-size="10.5" font-weight="600">WELCOME</text>
+          <text x="370" y="281" fill="#c7d2fe" font-size="10.5" font-weight="600">HEARTBEAT_REPLY (round/qId)</text>
+
+          <rect x="366" y="315" width="116" height="46" rx="8" fill="#1e293b" stroke="#475569"/>
+          <text x="380" y="335" fill="#e2e8f0" font-size="11" font-weight="600">RJ45 直連線</text>
+          <text x="380" y="351" fill="#94a3b8" font-size="10">UDP/IPv4 :47000</text>
+
+          <!-- Host User -> Kernel arrows -->
+          <line x1="822" y1="364" x2="864" y2="205" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+          <line x1="822" y1="384" x2="864" y2="340" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 2. Important Programs -->
+    <section id="programs">
+      <h2><span class="num">2</span> 各重要程式與模組在做什麼？</h2>
+
+      <h3>A. 正式對戰與核心驅動程式（最核心）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:18%">執行檔 / 模組</th>
+            <th style="width:26%">主要原始碼路徑</th>
+            <th style="width:14%">執行位置</th>
+            <th>核心職責與功能說明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong><code>phase3_game</code></strong></td>
+            <td>
+              <code>host/app/phase3_main.cpp</code><br>
+              <code>host/app/fixed_step.hpp</code><br>
+              <code>host/network/remote_input.cpp</code><br>
+              <code>host/rendering/*.cpp</code>
+            </td>
+            <td>Host Pi<br>(<code>192.168.77.2</code>)</td>
+            <td>
+              <strong>Host 端主程式（遊戲伺服器＋畫面渲染器）</strong>：
+              <ul class="clean">
+                <li>開 SDL2 視窗（支援 <code>--fps 30|60</code>、<code>--listen</code> 連線模式、<code>--demo</code> 腳本、<code>--verify</code> 雙幀率重播驗收）。</li>
+                <li>透過 <code>SdlInput</code> 收集 P1 本機鍵鼠；透過 <code>RemoteInput</code> 接收 P2 的 UDP 封包與管理 Session 握手/心跳/逾時。</li>
+                <li>以 <code>FixedStep</code> 驅動 60 Hz <code>Simulation</code>（移動、瞄準、射擊、碰撞、扣血）與 <code>QuizMatch</code>（100 秒倒數、第 20/40/60/80 秒出題暫停、搶答計分、攻擊強化/護盾）。</li>
+                <li><code>--sevenseg</code> 啟用 <code>SevenSegmentHp</code>，在 HP 變動時寫入 <code>/dev/sevenseg</code>、<code>/dev/sevenseg2</code>；<code>--buzzer</code> 在答對時寫入 <code>'b'</code> 到對應玩家的 <code>/dev/buzzer{,2}</code>。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong><code>phase5_client</code></strong></td>
+            <td>
+              <code>client/network/phase5_client.cpp</code><br>
+              <code>client/input/evdev_input.cpp</code><br>
+              <code>client/input/evdev_devices.cpp</code><br>
+              <code>client/input/evdev_state.cpp</code>
+            </td>
+            <td>Client Pi<br>(<code>192.168.77.1</code>)</td>
+            <td>
+              <strong>Client 端主程式（無螢幕輸入擷取與 UDP 發送端）</strong>：
+              <ul class="clean">
+                <li>掃描並開啟 P2 的 USB 鍵盤與滑鼠（<code>/dev/input/by-id/*</code>），支援熱插拔斷線自動重連（每秒掃描一次）及 <code>SYN_DROPPED</code> 事件遺失時呼叫 <code>ioctl(EVIOCGKEY)</code> 重新同步按鍵狀態。</li>
+                <li>把 WASD 與滑鼠左鍵轉成 <code>buttons</code> bitmask，把相對移動 <code>REL_X/Y</code> 積分並正規化為 <code>0..65535</code> 的絕對座標，並偵測 1/2/3 鍵或滑鼠點擊選項區域作為搶答選擇。</li>
+                <li>透過 <code>ClientLink</code> 執行 <code>HELLO → WELCOME → HEARTBEAT/REPLY</code> 握手、維持 250 ms 心跳、以 <strong>60 Hz</strong> 傳送 <code>INPUT_STATE</code>、並在出題時傳送 <code>ANSWER_EVENT</code>。支援 <code>--scripted</code> 自動驗收模式。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong><code>eos_protocol</code> &amp;<br><code>eos_session_transport</code></strong></td>
+            <td>
+              <code>common/protocol/input_packet.cpp</code><br>
+              <code>common/protocol/session_transport.cpp</code><br>
+              <code>common/input/input_state.hpp</code><br>
+              <code>common/input/quiz_layout.hpp</code>
+            </td>
+            <td>Host &amp; Client 共用靜態函式庫</td>
+            <td>
+              <strong>網路協定與傳輸層</strong>：定義 Big-Endian v1 封包編解碼（<code>encodeInput/decodeInput</code>、<code>encodeSession/decodeSession</code>、<code>encodeAnswer/decodeAnswer</code>）、<code>SessionSocket</code>（非阻塞 UDP socket 封裝）、常數（<code>probeInterval=250ms</code>、<code>inputTimeout=250ms</code>、<code>sessionTimeout=2s</code>、<code>packetsPerPoll=64</code>）及搶答選項座標判定。
+            </td>
+          </tr>
+          <tr>
+            <td><strong><code>eos_game</code></strong></td>
+            <td>
+              <code>common/game/simulation.cpp</code><br>
+              <code>common/game/quiz.cpp</code>
+            </td>
+            <td>Host 端（可獨立單元測試）</td>
+            <td>
+              <strong>純遊戲與搶答規則引擎（無 SDL2 依賴）</strong>：
+              <ul class="clean">
+                <li><code>Simulation</code>：864×416 場地、起始 9 HP、60 ticks/s、發射冷卻 1.5s、子彈飛行與碰撞、攻擊強化（下一發扣 2 HP）、護盾（抵擋一次子彈，但不擋答錯扣血）、同 tick 擊倒判平局。</li>
+                <li><code>QuizMatch</code>：內建 10 題 EOS 題庫（Ch.2~Ch.6），出題後先「準備搶答」2 秒才開放作答，只採計第一位有效作答者。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong><code>sevenseg.ko</code></strong></td>
+            <td><code>Ctest.c</code> + <code>Kbuild</code></td>
+            <td>Host Linux Kernel</td>
+            <td>
+              <strong>雙七段顯示器字元裝置驅動</strong>：註冊 <code>/dev/sevenseg</code>（P1: BCM GPIO 18,17,27,22,23,24,25）與 <code>/dev/sevenseg2</code>（P2: BCM GPIO 5,6,12,13,16,20,26）兩個 <code>miscdevice</code>。收到 <code>'0'..'9'</code> 時以 <code>display_lock</code> mutex 保護，依共陰極查表驅動 7 支 GPIO。
+            </td>
+          </tr>
+          <tr>
+            <td><strong><code>buzzer.ko</code></strong></td>
+            <td><code>buzzertest.c</code> + <code>Kbuild</code></td>
+            <td>Host Linux Kernel</td>
+            <td>
+              <strong>雙搶答蜂鳴器字元裝置驅動</strong>：註冊 <code>/dev/buzzer</code>（P1: BCM GPIO 19）與 <code>/dev/buzzer2</code>（P2: BCM GPIO 21）。收到 <code>'b'</code> 時拉高 GPIO 並排程 <code>delayed_work</code> 在 <strong>120 ms</strong> 後自動拉低；也支援 <code>'1'</code>/<code>'0'</code> 手動開關。
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>B. 階段驗收與診斷工具程式（Phase 0 ~ Phase 4）</h3>
+      <div class="grid-3">
+        <div class="card">
+          <strong><code>udp_receiver</code> / <code>udp_sender</code></strong><br>
+          <small style="color:var(--text-muted)"><code>host/network/udp_receiver.cpp</code><br><code>client/network/udp_sender.cpp</code></small>
+          <p style="margin:8px 0 0;font-size:0.9rem">Phase 2 網路壓測工具。<code>udp_sender</code> 以 30/60/120 Hz 發送 Session 0 的 46-byte <code>INPUT_STATE</code>；<code>udp_receiver</code> 用 1024 視窗統計掉包、重複、亂序、截斷與封包到達間隔 (μs)。</p>
+        </div>
+        <div class="card">
+          <strong><code>evdev_probe</code></strong><br>
+          <small style="color:var(--text-muted)"><code>client/input/evdev_probe.cpp</code></small>
+          <p style="margin:8px 0 0;font-size:0.9rem">Phase 4 無螢幕鍵鼠診斷工具。<code>--list</code> 列出所有相容鍵盤/滑鼠路徑與權限錯誤；互動模式即時印出 <code>buttons</code>、<code>aim_x/y</code> 與拔插上下線狀態。</p>
+        </div>
+        <div class="card">
+          <strong><code>cpp_smoke</code> / <code>sdl2_smoke</code></strong><br>
+          <small style="color:var(--text-muted)"><code>tests/smoke/*.cpp</code></small>
+          <p style="margin:8px 0 0;font-size:0.9rem">Phase 0 環境驗證工具。檢查 C++17、64-bit 指標、CPU 固定負載效能，以及 Host 的 SDL2 硬體加速渲染器與相對滑鼠模式可用性。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Process & Thread -->
+    <section id="process-thread">
+      <h2><span class="num">3</span> Process 與 Thread 架構總覽</h2>
+      <div class="callout warn">
+        <strong>關鍵結論：</strong>本專題在 <strong>User-Space 採用「多主機、多行程（Multi-Process），但每個行程皆為單執行緒事件迴圈（Single-Threaded Event Loop）」</strong> 的設計。程式碼中<strong>沒有建立任何 <code>pthread</code> / <code>std::thread</code>，也沒有呼叫 <code>fork()</code></strong>。這大幅避免了 User-Space 的 Race Condition 與鎖競爭，所有網路、輸入、遊戲模擬與繪圖皆在確定性的單一迴圈內依序完成。
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>所在環境</th>
+            <th>Process / 實體</th>
+            <th>Thread 數量與模型</th>
+            <th>主迴圈阻塞與喚醒方式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Host Pi<br>(User Space)</td>
+            <td><code>phase3_game</code></td>
+            <td><strong>1 個 Main Thread</strong><br><small style="color:var(--text-muted)">（註：SDL2 底層視訊驅動可能自行建立內部執行緒，但應用層完全單執行緒）</small></td>
+            <td>
+              非阻塞輪詢迴圈：<code>SDL_PollEvent()</code> → <code>remote->service()</code> (非阻塞 <code>recvfrom</code>) → <code>FixedStep</code> 步進 → <code>write()</code> GPIO → SDL 繪圖 → <code>std::this_thread::sleep_until(min(nextFrame, nextTick))</code>。
+            </td>
+          </tr>
+          <tr>
+            <td>Client Pi<br>(User Space)</td>
+            <td><code>phase5_client</code></td>
+            <td><strong>1 個 Main Thread</strong></td>
+            <td>
+              事件驅動 <code>poll()</code> 迴圈：一次等待 3 個 fd（UDP socket + 鍵盤 evdev + 滑鼠 evdev），timeout 動態設為 <code>clamp(min(wakeAt, stopAt) - now, 0ms, 200ms)</code>。
+            </td>
+          </tr>
+          <tr>
+            <td>Host Pi<br>(Kernel Space)</td>
+            <td><code>sevenseg.ko</code></td>
+            <td>在呼叫者（<code>phase3_game</code>）的 <strong>Process Context</strong> 中執行 <code>sevenseg_write()</code></td>
+            <td>由 User-Space <code>write(fd, &amp;digit, 1)</code> 透過 System Call 同步進入核心執行，寫完 7 支 GPIO 立即返回。</td>
+          </tr>
+          <tr>
+            <td>Host Pi<br>(Kernel Space)</td>
+            <td><code>buzzer.ko</code></td>
+            <td>
+              1. <code>buzzer_write()</code>：呼叫者的 Process Context<br>
+              2. <code>buzzer_turn_off()</code>：核心背景執行緒 <strong><code>kworker</code> (system_wq)</strong>
+            </td>
+            <td><code>write(fd, "b", 1)</code> 立即拉高 GPIO 並呼叫 <code>schedule_delayed_work(..., 120ms)</code> 馬上返回（不卡住遊戲主迴圈）；120 ms 後由核心 <code>kworker</code> 喚醒執行 <code>gpio_set_value(gpio, 0)</code>。</td>
+          </tr>
+          <tr>
+            <td>診斷工具<br>(獨立執行)</td>
+            <td><code>udp_receiver</code><br><code>udp_sender</code><br><code>evdev_probe</code></td>
+            <td>各為獨立 <strong>單執行緒 Process</strong></td>
+            <td>
+              <code>udp_receiver</code> / <code>evdev_probe</code> 使用 <code>poll()</code> 等待；<br>
+              <code>udp_sender</code> 使用 <code>std::this_thread::sleep_until(deadline)</code> 控速發包。
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 4. OS Mechanisms -->
+    <section id="os-mechanisms">
+      <h2><span class="num">4</span> 作業系統機制盤點：IPC / Mutex / Semaphore / timerfd / Interrupt / Signal</h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:16%">OS 機制</th>
+            <th style="width:13%">使用狀態</th>
+            <th style="width:27%">使用位置 / 具體 API</th>
+            <th>詳細作用與（若未使用時的）替代方案</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>IPC / 跨行程通訊</strong></td>
+            <td><span class="badge badge-yes">有使用</span></td>
+            <td>
+              1. <strong>UDP Socket</strong> (<code>socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC)</code>, <code>sendto</code>, <code>recvfrom(..., MSG_TRUNC)</code>)<br>
+              2. <strong>Char Device</strong> (<code>open</code>, <code>write</code>, <code>copy_from_user</code>)<br>
+              3. <strong>evdev + ioctl</strong> (<code>read</code>, <code>EVIOCGBIT</code>, <code>EVIOCGKEY</code>)<br>
+              4. <strong>I/O 多工</strong> (<code>poll()</code>)
+            </td>
+            <td>
+              <ul class="clean">
+                <li><strong>跨主機 IPC</strong>：Client 與 Host 透過 Ethernet 直連 UDP Socket 交換控制、輸入與搶答封包。</li>
+                <li><strong>User ↔ Kernel 通訊</strong>：Host 透過 <code>/dev/sevenseg{,2}</code>、<code>/dev/buzzer{,2}</code> 控制硬體；Client 透過 <code>/dev/input/event*</code> 讀取鍵鼠事件。</li>
+                <li>未使用 Pipe、Shared Memory、Unix Domain Socket 或 Message Queue。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Mutex</strong></td>
+            <td><span class="badge badge-yes">有使用 (Kernel)</span></td>
+            <td>
+              • <code>Ctest.c</code>：<code>static DEFINE_MUTEX(display_lock);</code><br>
+              • <code>buzzertest.c</code>：<code>struct mutex lock;</code> + <code>mutex_init()</code>
+            </td>
+            <td>
+              <ul class="clean">
+                <li><strong>User-Space 無 Mutex</strong>：單執行緒迴圈不需要鎖。</li>
+                <li><strong>Kernel-Space 有 Mutex</strong>：
+                  <code>sevenseg_write()</code> 用全域 <code>display_lock</code> 保護 7 支 GPIO 寫入不被多個行程交錯；
+                  <code>buzzer_write()</code> 用每顆蜂鳴器獨立的 <code>buzzer-&gt;lock</code> 保護「取消舊 <code>delayed_work</code> → 設 GPIO → 排程新 <code>delayed_work</code>」的臨界區間。
+                </li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Semaphore</strong></td>
+            <td><span class="badge badge-no">未使用</span></td>
+            <td>無（未出現 <code>sem_init</code> / <code>sem_wait</code> / <code>down()</code>）</td>
+            <td>系統中沒有多執行緒生產者-消費者佇列或資源計數同步需求；核心驅動互斥使用 <code>struct mutex</code> 即可。</td>
+          </tr>
+          <tr>
+            <td><strong>timerfd</strong></td>
+            <td><span class="badge badge-no">未使用</span></td>
+            <td>
+              改用：<br>
+              • <code>std::chrono::steady_clock</code><br>
+              • <code>FixedStep</code> + <code>sleep_until()</code><br>
+              • <code>poll(..., timeout_ms)</code><br>
+              • Kernel <code>delayed_work</code> + <code>msecs_to_jiffies(120)</code>
+            </td>
+            <td>
+              <ul class="clean">
+                <li><strong>Host</strong>：以單調時鐘 <code>steady_clock</code> 計算經過奈秒，透過 <code>FixedStep</code> 精準維持 60 Hz 物理步長（每次最多補 4 tick，避免螺旋延遲），空閒時用 <code>sleep_until</code> 讓出 CPU。</li>
+                <li><strong>Client</strong>：把距離下一個事件（60 Hz 輸入、250 ms 心跳、2 s 逾時）的剩餘毫秒直接作為 <code>poll()</code> 的 timeout，省去額外 <code>timerfd</code> fd。</li>
+                <li><strong>Buzzer 驅動</strong>：利用核心 <code>delayed_work</code> 定時 120 ms 自動關閉蜂鳴器。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Interrupt (中斷)</strong></td>
+            <td><span class="badge badge-indirect">僅底層隱含</span></td>
+            <td>自寫驅動無 <code>request_irq()</code>；底層由 Linux 驅動處理</td>
+            <td>
+              <ul class="clean">
+                <li>自寫的 <code>sevenseg.ko</code> 與 <code>buzzer.ko</code> 皆為純 <strong>GPIO Output</strong> 裝置，因此沒有註冊外部硬體中斷。</li>
+                <li>系統底層運作仍依賴硬體中斷：USB 鍵鼠中斷 → 核心 evdev 緩衝區 → 喚醒 Client <code>poll()</code>；Ethernet 網卡收包中斷 → UDP socket buffer；核心 Timer Tick 中斷 → 驅動 <code>jiffies</code> 與 <code>delayed_work</code>。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Signal (訊號)</strong></td>
+            <td><span class="badge badge-yes">有使用</span></td>
+            <td>
+              <code>common/utility/diagnostic_cli.hpp</code>：<br>
+              <code>sigaction(SIGINT, ...)</code><br>
+              <code>sigaction(SIGTERM, ...)</code><br>
+              <code>volatile std::sig_atomic_t stopRequested</code>
+            </td>
+            <td>
+              <ul class="clean">
+                <li><code>phase5_client</code>、<code>evdev_probe</code>、<code>udp_sender</code>、<code>udp_receiver</code> 皆註冊 <code>SIGINT</code> (Ctrl+C) 與 <code>SIGTERM</code>，透過 async-signal-safe 的 <code>stopRequested</code> 旗標優雅離開迴圈並印出統計報告。</li>
+                <li><code>poll()</code>、<code>read()</code>、<code>write()</code> 皆有檢查 <code>errno == EINTR</code>，確保系統呼叫被訊號打斷時正確重試或結束。</li>
+                <li><code>phase3_game</code> 透過 SDL2 的 <code>SDL_QUIT</code> / <code>Esc</code> 退出，並未安裝 POSIX signal handler。</li>
+              </ul>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 5. Packet Format -->
+    <section id="packet-format">
+      <h2><span class="num">5</span> UDP 封包傳遞格式（Protocol v1，皆為 Big-Endian 網路位元組序）</h2>
+      <p style="color:var(--text-muted);margin-top:0">
+        所有封包定義於 <code>common/protocol/input_packet.hpp</code> 與 <code>input_packet.cpp</code>，最大緩衝 <code>maxDatagramSize = 256 B</code>。每一個 UDP Datagram 都由 <strong>固定 40 bytes 共用標頭（Header）</strong> 加上 <strong>依 <code>type</code> 而定的 Payload</strong> 組成。
+      </p>
+
+      <!-- Common 40-byte Header -->
+      <div class="pkt-wrap">
+        <div class="pkt-title">
+          <span>共用標頭 Common Header（固定 40 Bytes）</span>
+          <span class="pill blue">Offset 0 .. 39</span>
+        </div>
+        <div class="pkt-bar">
+          <div class="pkt-field hdr" style="flex-basis:10%">
+            <div class="fname">magic</div>
+            <div class="fmeta">0..1 (2B)<br><code>0x4450</code> ("DP")</div>
+          </div>
+          <div class="pkt-field hdr" style="flex-basis:7%">
+            <div class="fname">ver</div>
+            <div class="fmeta">2 (1B)<br><code>1</code></div>
+          </div>
+          <div class="pkt-field hdr" style="flex-basis:8%">
+            <div class="fname">type</div>
+            <div class="fmeta">3 (1B)<br><code>1,2,3,4,6,7</code></div>
+          </div>
+          <div class="pkt-field hdr" style="flex-basis:10%">
+            <div class="fname">payload_len</div>
+            <div class="fmeta">4..5 (2B)<br>0/6/8/17/18</div>
+          </div>
+          <div class="pkt-field res" style="flex-basis:9%">
+            <div class="fname">reserved</div>
+            <div class="fmeta">6..7 (2B)<br>必為 <code>0</code></div>
+          </div>
+          <div class="pkt-field hdr" style="flex-basis:14%">
+            <div class="fname">session_id</div>
+            <div class="fmeta">8..15 (8B)<br>HELLO=0 / 隨機Token</div>
+          </div>
+          <div class="pkt-field hdr" style="flex-basis:14%">
+            <div class="fname">sequence</div>
+            <div class="fmeta">16..23 (8B)<br>單調遞增序號</div>
+          </div>
+          <div class="pkt-field evt" style="flex-basis:14%">
+            <div class="fname">event_id</div>
+            <div class="fmeta">24..31 (8B)<br>僅 ANSWER 使用</div>
+          </div>
+          <div class="pkt-field hdr" style="flex-basis:14%">
+            <div class="fname">timestamp_us</div>
+            <div class="fmeta">32..39 (8B)<br>啟動後微秒數</div>
+          </div>
+        </div>
+      </div>
+
+      <h3>六種封包類型與 Payload 結構</h3>
+      <div class="grid-2">
+        <!-- HELLO & WELCOME -->
+        <div class="card">
+          <div class="pkt-title">
+            <span>① HELLO (<code>type=1</code>) &amp; ② WELCOME (<code>type=2</code>)</span>
+            <span class="pill purple">總長 48 B (40 + 8)</span>
+          </div>
+          <div class="pkt-bar">
+            <div class="pkt-field hdr" style="flex-basis:35%"><div class="fname">Header (40B)</div><div class="fmeta">seq=0, event_id=0</div></div>
+            <div class="pkt-field pay" style="flex-basis:65%"><div class="fname">nonce (8B, offset 40..47)</div><div class="fmeta">Client 產生的 64-bit 非零隨機數</div></div>
+          </div>
+          <ul class="clean" style="font-size:0.88rem;color:var(--text-muted)">
+            <li><strong>HELLO (C → H)</strong>：<code>session_id = 0</code>，帶入 <code>nonce</code> 請求建立連線。</li>
+            <li><strong>WELCOME (H → C)</strong>：Host 在 Header 填入新分配的 <code>session_id</code>，並原樣回傳 <code>nonce</code> 供 Client 核對。</li>
+          </ul>
+        </div>
+
+        <!-- INPUT_STATE -->
+        <div class="card">
+          <div class="pkt-title">
+            <span>③ INPUT_STATE (<code>type=3</code>)</span>
+            <span class="pill green">總長 46 B (40 + 6)</span>
+          </div>
+          <div class="pkt-bar">
+            <div class="pkt-field hdr" style="flex-basis:24%"><div class="fname">Header</div><div class="fmeta">40B, seq≥1</div></div>
+            <div class="pkt-field pay" style="flex-basis:22%"><div class="fname">buttons</div><div class="fmeta">40 (1B)<br>5-bit mask</div></div>
+            <div class="pkt-field res" style="flex-basis:14%"><div class="fname">pad</div><div class="fmeta">41 (1B)<br>0</div></div>
+            <div class="pkt-field pay" style="flex-basis:20%"><div class="fname">aimX</div><div class="fmeta">42..43 (2B)<br>0..65535</div></div>
+            <div class="pkt-field pay" style="flex-basis:20%"><div class="fname">aimY</div><div class="fmeta">44..45 (2B)<br>0..65535</div></div>
+          </div>
+          <p style="font-size:0.86rem;color:var(--text-muted);margin:8px 0 0">
+            <code>buttons</code> bitmask：<code>bit0=W(1)</code>、<code>bit1=A(2)</code>、<code>bit2=S(4)</code>、<code>bit3=D(8)</code>、<code>bit4=左鍵射擊(16)</code>，高 3 bits 必為 0。<br>
+            Phase 2 診斷工具使用 <code>session_id = 0</code>；正式對戰使用 Host 核發的 <code>session_id</code>。
+          </p>
+        </div>
+
+        <!-- HEARTBEAT -->
+        <div class="card">
+          <div class="pkt-title">
+            <span>④ HEARTBEAT (<code>type=6</code>)</span>
+            <span class="pill blue">總長 40 B (40 + 0)</span>
+          </div>
+          <div class="pkt-bar">
+            <div class="pkt-field hdr" style="flex-basis:100%"><div class="fname">Header Only (40B)</div><div class="fmeta">payload_len=0, session_id=有效ID, seq=probeSequence (遞增), event_id=0</div></div>
+          </div>
+          <p style="font-size:0.86rem;color:var(--text-muted);margin:8px 0 0">
+            Client 每 <strong>250 ms</strong> 發送一次，用來確認連線存活、完成握手激活（activate），並向 Host 查詢最新回合與搶答題號。
+          </p>
+        </div>
+
+        <!-- HEARTBEAT_REPLY -->
+        <div class="card">
+          <div class="pkt-title">
+            <span>⑤ HEARTBEAT_REPLY (<code>type=7</code>)</span>
+            <span class="pill purple">總長 57 B (40 + 17)</span>
+          </div>
+          <div class="pkt-bar">
+            <div class="pkt-field hdr" style="flex-basis:22%"><div class="fname">Header</div><div class="fmeta">40B<br>echo seq</div></div>
+            <div class="pkt-field pay" style="flex-basis:30%"><div class="fname">round_id</div><div class="fmeta">40..47 (8B)<br>目前回合</div></div>
+            <div class="pkt-field pay" style="flex-basis:30%"><div class="fname">question_id</div><div class="fmeta">48..55 (8B)<br>0=無題目</div></div>
+            <div class="pkt-field pay" style="flex-basis:18%"><div class="fname">stage</div><div class="fmeta">56 (1B)<br>1..4</div></div>
+          </div>
+          <p style="font-size:0.86rem;color:var(--text-muted);margin:8px 0 0">
+            <code>stage</code>：<code>1=lobby</code>、<code>2=playing</code>、<code>3=roundOver</code>、<code>4=matchOver</code>。Client 藉此得知現在是否出題（<code>question_id != 0</code>）以及所屬 <code>round_id</code>。
+          </p>
+        </div>
+
+        <!-- ANSWER_EVENT -->
+        <div class="card" style="grid-column: 1 / -1;">
+          <div class="pkt-title">
+            <span>⑥ ANSWER_EVENT (<code>type=4</code>) — 搶答作答封包</span>
+            <span class="pill amber">總長 58 B (40 + 18)</span>
+          </div>
+          <div class="pkt-bar">
+            <div class="pkt-field hdr" style="flex-basis:20%"><div class="fname">Header (40B)</div><div class="fmeta">seq=0, <strong>event_id≥1</strong></div></div>
+            <div class="pkt-field evt" style="flex-basis:14%"><div class="fname">kind</div><div class="fmeta">40 (1B)<br>固定 = <code>2</code></div></div>
+            <div class="pkt-field pay" style="flex-basis:26%"><div class="fname">round_id</div><div class="fmeta">41..48 (8B)<br>必須符合 Host 當前回合</div></div>
+            <div class="pkt-field pay" style="flex-basis:26%"><div class="fname">question_id</div><div class="fmeta">49..56 (8B)<br>必須符合當前題目 ID</div></div>
+            <div class="pkt-field evt" style="flex-basis:14%"><div class="fname">choice</div><div class="fmeta">57 (1B)<br><code>1</code> / <code>2</code> / <code>3</code></div></div>
+          </div>
+          <p style="font-size:0.86rem;color:var(--text-muted);margin:8px 0 0">
+            當 Client 處於連線狀態且 <code>round_ != 0 &amp;&amp; question_ != 0</code>，使用者按下鍵盤 1/2/3 或用滑鼠左鍵點擊選項時立即送出。Host 僅在 <code>quiz.acceptsAnswers(now)</code>（準備搶答 2 秒結束後）且 <code>round_id</code>、<code>question_id</code>、<code>session_id</code> 全數吻合時採計。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Packet Send/Receive Matrix -->
+    <section id="packet-matrix">
+      <h2><span class="num">6</span> 各個 Process / Thread 分別接收與傳送什麼封包？</h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:18%">Process / 模組</th>
+            <th style="width:41%"><span class="badge badge-tx">傳送 (Send)</span> 的封包與時機</th>
+            <th style="width:41%"><span class="badge badge-rx">接收 (Receive)</span> 的封包與處理邏輯</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Client Pi</strong><br><code>phase5_client</code><br><small style="color:var(--text-muted)">(<code>ClientLink</code>, 單執行緒)</small></td>
+            <td>
+              <ul class="clean">
+                <li><strong><code>HELLO</code> (48B)</strong>：尚未拿到 <code>session_id</code> 時，每 <code>250 ms</code> 重送一次。</li>
+                <li><strong><code>HEARTBEAT</code> (40B)</strong>：拿到 <code>session_id</code> 後，每 <code>250 ms</code> 送一次（<code>probeSequence++</code>）。</li>
+                <li><strong><code>INPUT_STATE</code> (46B)</strong>：連線建立（<code>connected_=true</code>）後，以固定 <strong>60 Hz</strong>（每 16.67 ms）送出最新按鍵與準星快照（<code>inputSequence++</code>）。</li>
+                <li><strong><code>ANSWER_EVENT</code> (58B)</strong>：出題期間偵測到 1/2/3 鍵或左鍵點擊選項時立即送出（<code>answerSequence++</code>）。</li>
+              </ul>
+            </td>
+            <td>
+              <ul class="clean">
+                <li><strong><code>WELCOME</code> (48B)</strong>：驗證來源 IP/Port 與 <code>nonce</code> 相符後，記下 <code>session_id</code>，並立即觸發一次 <code>HEARTBEAT</code>。</li>
+                <li><strong><code>HEARTBEAT_REPLY</code> (57B)</strong>：驗證 <code>session_id</code> 與序號遞增後，更新 <code>round_</code>、<code>question_</code>、重設 <code>2s</code> 逾時截止線，並將狀態轉為 <code>connected_=true</code> 開始 60 Hz 送輸入。</li>
+                <li><em>（來源不符或解碼失敗的封包直接丟棄）</em></li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Host Pi</strong><br><code>phase3_game</code><br><small style="color:var(--text-muted)">(<code>RemoteInput</code>, 單執行緒)</small></td>
+            <td>
+              <ul class="clean">
+                <li><strong><code>WELCOME</code> (48B)</strong>：收到合法 <code>HELLO</code> 時立即回覆（指派 64-bit <code>randomToken()</code> 作為 <code>session_id</code>）。</li>
+                <li><strong><code>HEARTBEAT_REPLY</code> (57B)</strong>：收到合法且序號較新的 <code>HEARTBEAT</code> 時立即回覆，夾帶當前 <code>roundId</code>、<code>questionId</code>、<code>stage</code>。</li>
+                <li><em>（Host 不主動發起封包，完全是對 Client 控制封包的即時回應）</em></li>
+              </ul>
+            </td>
+            <td>
+              <ul class="clean">
+                <li><strong><code>HELLO</code> (48B)</strong>：無現有 Peer 時建立新 Session；同來源且同 <code>nonce</code> 重送時重回 <code>WELCOME</code>。</li>
+                <li><strong><code>HEARTBEAT</code> (40B)</strong>：核對 <code>session_id</code> 與 <code>seq &gt; lastProbe</code>，延長 2s 壽命、標記 <code>active</code> 並回 <code>HEARTBEAT_REPLY</code>。</li>
+                <li><strong><code>INPUT_STATE</code> (46B)</strong>：核對 <code>session_id</code> 與 <code>seq &gt; lastInputSequence</code>（丟棄舊/亂序包），更新 <code>latest_</code> 與 <code>lastInput</code> 時間戳；若超過 <strong>250 ms</strong> 未收到新輸入則進入 <code>stale</code>（保留最後準星但清除移動/射擊按鍵）。</li>
+                <li><strong><code>ANSWER_EVENT</code> (58B)</strong>：在搶答開放時段核對 session/round/question，回傳 <code>choice</code> 給 <code>QuizMatch</code> 裁判。</li>
+              </ul>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Phase 2 診斷工具</strong><br><code>udp_sender</code> → <code>udp_receiver</code></td>
+            <td>
+              <strong><code>udp_sender</code></strong>：依 <code>--rate 30|60|120</code> 發送 <code>session_id=0</code> 的 <strong><code>INPUT_STATE</code> (46B)</strong> 模擬輸入封包。
+            </td>
+            <td>
+              <strong><code>udp_receiver</code></strong>：只收 <code>session_id=0</code> 的 <strong><code>INPUT_STATE</code> (46B)</strong>，統計唯一收包、重複、亂序、缺包數與到達時間間隔。
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Host ↔ Kernel</strong><br><code>phase3_game</code> → <code>sevenseg.ko</code> / <code>buzzer.ko</code></td>
+            <td>
+              <ul class="clean">
+                <li><strong><code>/dev/sevenseg{,2}</code></strong>：HP 改變時 <code>write()</code> 1 byte ASCII <code>'0'..'9'</code>。</li>
+                <li><strong><code>/dev/buzzer{,2}</code></strong>：某玩家搶答答對時 <code>write()</code> 1 byte ASCII <code>'b'</code>。</li>
+              </ul>
+            </td>
+            <td>
+              Kernel 驅動透過 <code>copy_from_user()</code> 讀取這 1 byte 後直接操作 BCM GPIO（不回傳資料給 User-Space）。
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 7. Flowchart -->
+    <section id="flowchart">
+      <h2><span class="num">7</span> 完整互動與執行流程圖（總說明）</h2>
+      <p style="color:var(--text-muted);margin-top:0">
+        下圖展示從開機啟動、三段式連線握手、60 Hz 即時對戰、第 20/40/60/80 秒搶答與硬體驅動觸發，到斷線逾時自動重連的完整生命週期。
+      </p>
+
+      <div class="svg-box">
+        <svg viewBox="0 0 1060 760" width="1040" height="750" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="f-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+            </marker>
+            <marker id="f-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8"/>
+            </marker>
+            <marker id="f-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+            </marker>
+            <marker id="f-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+            </marker>
+            <marker id="f-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb7185"/>
+            </marker>
+          </defs>
+
+          <!-- Swimlane headers -->
+          <rect x="20" y="16" width="180" height="44" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.5"/>
+          <text x="110" y="36" text-anchor="middle" fill="#6ee7b7" font-size="12.5" font-weight="700">P2 USB 鍵鼠</text>
+          <text x="110" y="51" text-anchor="middle" fill="#94a3b8" font-size="10">Linux evdev</text>
+
+          <rect x="240" y="16" width="210" height="44" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.5"/>
+          <text x="345" y="36" text-anchor="middle" fill="#6ee7b7" font-size="12.5" font-weight="700">Client: phase5_client</text>
+          <text x="345" y="51" text-anchor="middle" fill="#94a3b8" font-size="10">192.168.77.1 (poll 迴圈)</text>
+
+          <rect x="550" y="16" width="230" height="44" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+          <text x="665" y="36" text-anchor="middle" fill="#7dd3fc" font-size="12.5" font-weight="700">Host: phase3_game</text>
+          <text x="665" y="51" text-anchor="middle" fill="#94a3b8" font-size="10">192.168.77.2 (60Hz 固定步長)</text>
+
+          <rect x="840" y="16" width="200" height="44" rx="8" fill="#1e293b" stroke="#fbbf24" stroke-width="1.5"/>
+          <text x="940" y="36" text-anchor="middle" fill="#fde68a" font-size="12.5" font-weight="700">Host Kernel Drivers</text>
+          <text x="940" y="51" text-anchor="middle" fill="#94a3b8" font-size="10">sevenseg.ko / buzzer.ko</text>
+
+          <!-- Lifelines -->
+          <line x1="110" y1="60" x2="110" y2="740" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5"/>
+          <line x1="345" y1="60" x2="345" y2="740" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5"/>
+          <line x1="665" y1="60" x2="665" y2="740" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5"/>
+          <line x1="940" y1="60" x2="940" y2="740" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5"/>
+
+          <!-- Phase 1: Handshake -->
+          <rect x="225" y="76" width="570" height="142" rx="10" fill="rgba(56,189,248,0.06)" stroke="#334155"/>
+          <text x="238" y="96" fill="#7dd3fc" font-size="12" font-weight="700">階段 A：Session 握手建立（每 250 ms 重試直到成功）</text>
+
+          <line x1="345" y1="118" x2="660" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#f-blue)"/>
+          <text x="505" y="112" text-anchor="middle" fill="#bae6fd" font-size="11">① HELLO (48B): session_id=0, nonce=R</text>
+
+          <line x1="665" y1="146" x2="350" y2="146" stroke="#818cf8" stroke-width="2" marker-end="url(#f-purple)"/>
+          <text x="505" y="140" text-anchor="middle" fill="#c7d2fe" font-size="11">② WELCOME (48B): session_id=S, nonce=R</text>
+
+          <line x1="345" y1="174" x2="660" y2="174" stroke="#38bdf8" stroke-width="2" marker-end="url(#f-blue)"/>
+          <text x="505" y="168" text-anchor="middle" fill="#bae6fd" font-size="11">③ HEARTBEAT (40B): session_id=S, seq=1</text>
+
+          <line x1="665" y1="202" x2="350" y2="202" stroke="#818cf8" stroke-width="2" marker-end="url(#f-purple)"/>
+          <text x="505" y="196" text-anchor="middle" fill="#c7d2fe" font-size="11">④ HEARTBEAT_REPLY (57B): round=0, qId=0, stage=lobby</text>
+
+          <!-- Phase 2: Gameplay 60Hz -->
+          <rect x="20" y="232" width="1020" height="196" rx="10" fill="rgba(52,211,153,0.05)" stroke="#334155"/>
+          <text x="34" y="252" fill="#6ee7b7" font-size="12" font-weight="700">階段 B：60 Hz 即時對戰迴圈（Host 按 Enter 開局，roundId++，100 秒倒數）</text>
+
+          <line x1="110" y1="280" x2="340" y2="280" stroke="#34d399" stroke-width="2" marker-end="url(#f-green)"/>
+          <text x="225" y="274" text-anchor="middle" fill="#6ee7b7" font-size="10.5">read() input_event (WASD / 滑鼠)</text>
+
+          <line x1="345" y1="306" x2="660" y2="306" stroke="#34d399" stroke-width="2" marker-end="url(#f-green)"/>
+          <text x="505" y="300" text-anchor="middle" fill="#6ee7b7" font-size="11">INPUT_STATE (46B) @ 60Hz: buttons + aimX/Y (seq++)</text>
+
+          <rect x="562" y="320" width="206" height="52" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+          <text x="665" y="338" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-weight="600">SDL_PollEvent(P1) + FixedStep(60Hz)</text>
+          <text x="665" y="354" text-anchor="middle" fill="#94a3b8" font-size="10">Simulation::step(P1, P2) → SDL 渲染</text>
+
+          <line x1="768" y1="346" x2="935" y2="346" stroke="#fbbf24" stroke-width="2" marker-end="url(#f-amber)"/>
+          <text x="852" y="339" text-anchor="middle" fill="#fde68a" font-size="10.5">HP 變動時 write('0'..'9')</text>
+          <text x="852" y="362" text-anchor="middle" fill="#94a3b8" font-size="9.5">/dev/sevenseg{,2} (mutex保護)</text>
+
+          <line x1="345" y1="400" x2="660" y2="400" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#f-blue)"/>
+          <line x1="660" y1="414" x2="345" y2="414" stroke="#818cf8" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#f-purple)"/>
+          <text x="505" y="394" text-anchor="middle" fill="#94a3b8" font-size="10">背景每 250ms 持續 HEARTBEAT ↔ HEARTBEAT_REPLY 保活</text>
+
+          <!-- Phase 3: Quiz -->
+          <rect x="20" y="442" width="1020" height="198" rx="10" fill="rgba(251,191,36,0.06)" stroke="#334155"/>
+          <text x="34" y="462" fill="#fde68a" font-size="12" font-weight="700">階段 C：第 20 / 40 / 60 / 80 秒觸發 EOS 雙人搶答（暫停物理模擬與倒數）</text>
+
+          <line x1="665" y1="490" x2="350" y2="490" stroke="#818cf8" stroke-width="2" marker-end="url(#f-purple)"/>
+          <text x="505" y="484" text-anchor="middle" fill="#fde68a" font-size="11">HEARTBEAT_REPLY (57B): 帶入非零 question_id (準備搶答 2 秒)</text>
+
+          <line x1="110" y1="520" x2="340" y2="520" stroke="#34d399" stroke-width="2" marker-end="url(#f-green)"/>
+          <text x="225" y="514" text-anchor="middle" fill="#6ee7b7" font-size="10.5">P2 按 1/2/3 或左鍵點選項</text>
+
+          <line x1="345" y1="544" x2="660" y2="544" stroke="#fbbf24" stroke-width="2.2" marker-end="url(#f-amber)"/>
+          <text x="505" y="538" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="600">ANSWER_EVENT (58B): event_id, round_id, question_id, choice=1..3</text>
+
+          <rect x="556" y="558" width="218" height="68" rx="8" fill="#1e293b" stroke="#fbbf24"/>
+          <text x="665" y="576" text-anchor="middle" fill="#fde68a" font-size="10.5" font-weight="700">Host QuizMatch 裁判（先答有效）</text>
+          <text x="665" y="592" text-anchor="middle" fill="#6ee7b7" font-size="10">答對 → 攻擊強化(2傷) 或 護盾</text>
+          <text x="665" y="608" text-anchor="middle" fill="#fda4af" font-size="10">答錯 → 立即扣 1 HP (更新七段顯示)</text>
+
+          <line x1="774" y1="586" x2="935" y2="586" stroke="#fb7185" stroke-width="2" marker-end="url(#f-rose)"/>
+          <text x="856" y="579" text-anchor="middle" fill="#fda4af" font-size="10.5">答對時 write('b') /dev/buzzer{,2}</text>
+          <text x="856" y="602" text-anchor="middle" fill="#94a3b8" font-size="9.5">GPIO HIGH → 120ms 後 delayed_work OFF</text>
+
+          <!-- Phase 4: Fault / Timeout -->
+          <rect x="20" y="654" width="1020" height="82" rx="10" fill="rgba(251,113,133,0.06)" stroke="#475569"/>
+          <text x="34" y="674" fill="#fda4af" font-size="12" font-weight="700">階段 D：容錯與異常處理（自動恢復，不中斷程式）</text>
+          <text x="34" y="696" fill="#cbd5e1" font-size="11">• USB 鍵鼠拔插 / SYN_DROPPED：Client 清除按鍵狀態、每秒重掃裝置，重接後以 ioctl(EVIOCGKEY) 同步按住鍵。</text>
+          <text x="34" y="716" fill="#cbd5e1" font-size="11">• 網路抖動 / 斷線：Host 250ms 無新輸入 → 進入 stale 停止 P2 移動射擊；雙方 2s 無活性封包 → Session 過期並自動回到階段 A 重新握手。</text>
+        </svg>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">快速記憶重點（口試 / 程式碼閱讀心法）</h3>
+        <ol style="margin:6px 0 0;padding-left:20px;font-size:0.95rem">
+          <li><strong>為什麼沒用 Multi-Thread / Semaphore / timerfd？</strong> 兩端都把工作量切得很乾淨：Client 用 <code>poll()</code> 一次顧 3 個 fd + 動態 timeout；Host 用 <code>steady_clock + FixedStep</code> 在單一主迴圈處理非阻塞 UDP、SDL2 事件、60 Hz 物理與繪圖。單執行緒省去鎖競爭，確定性高（才能通過 <code>--verify</code> 30/60 FPS 逐 tick 完全一致的重播驗證）。</li>
+          <li><strong>唯一有用到 Mutex 與非同步背景執行的地方在哪？</strong> 在 <strong>Host 的兩個 Linux Kernel Modules</strong>：<code>Ctest.c</code> 用 <code>DEFINE_MUTEX(display_lock)</code> 保護 7 支七段顯示 GPIO；<code>buzzertest.c</code> 用 per-device <code>struct mutex</code> 保護蜂鳴器狀態，並用 <code>delayed_work</code> 交由核心 <code>kworker</code> 在 120 ms 後自動關閉 GPIO，避免 <code>write()</code> 阻塞遊戲主迴圈。</li>
+          <li><strong>封包設計亮點：</strong>統一 40-byte Big-Endian 標頭（含 Magic <code>0x4450</code>、Version、Type、Session ID、Sequence、Event ID、Timestamp），防亂序（丟棄 <code>seq &lt;= last</code>）、防跨局誤判（<code>ANSWER_EVENT</code> 帶 <code>round_id</code> 與 <code>question_id</code>）、防斷線暴走（250 ms stale 清按鍵 + 2 s Session 自動重連）。</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

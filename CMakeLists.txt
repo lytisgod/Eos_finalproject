@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(DUAL_RPI_BUILD_HOST "Build targets that require the Host's SDL2 development package" ON)
+option(DUAL_RPI_BUILD_HOST "Build targets that require the Host's SDL2 development packages" ON)
 
 include(CTest)
 
@@ -80,6 +80,16 @@ if(DUAL_RPI_BUILD_HOST)
         set(EOS_SDL2_TARGET PkgConfig::SDL2)
     endif()
 
+    find_package(SDL2_image 2.6 CONFIG QUIET)
+    if(TARGET SDL2_image::SDL2_image)
+        set(EOS_SDL2_IMAGE_TARGET SDL2_image::SDL2_image)
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(SDL2_IMAGE REQUIRED IMPORTED_TARGET SDL2_image>=2.6)
+        set(EOS_SDL2_IMAGE_TARGET PkgConfig::SDL2_IMAGE)
+    endif()
+    find_package(SDL2_mixer CONFIG REQUIRED)
+
     add_executable(sdl2_smoke tests/smoke/sdl2_smoke.cpp)
     target_link_libraries(sdl2_smoke PRIVATE ${EOS_SDL2_TARGET})
 
@@ -87,10 +97,23 @@ if(DUAL_RPI_BUILD_HOST)
         host/app/phase3_main.cpp
         host/network/remote_input.cpp
         host/rendering/arena_renderer.cpp
+        host/rendering/gif_animation.cpp
         host/rendering/quiz_overlay.cpp
         host/rendering/sdl_input.cpp
     )
-    target_link_libraries(phase3_game PRIVATE eos_game eos_session_transport ${EOS_SDL2_TARGET})
+    target_link_libraries(phase3_game PRIVATE eos_game eos_session_transport ${EOS_SDL2_TARGET}
+        ${EOS_SDL2_IMAGE_TARGET} SDL2_mixer::SDL2_mixer)
+
+    set(EOS_GAME_ASSET_DIRS "${CMAKE_CURRENT_BINARY_DIR}/assets")
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        list(APPEND EOS_GAME_ASSET_DIRS "${CMAKE_CURRENT_BINARY_DIR}/${config}/assets")
+    endforeach()
+    foreach(asset_dir IN LISTS EOS_GAME_ASSET_DIRS)
+        foreach(asset IN ITEMS arena_background.png gum.jpg bgm.ogg
+                               pro_p1.gif pro_p2.gif winner.gif loser.gif result_music.mp3)
+            configure_file("${asset}" "${asset_dir}/${asset}" COPYONLY)
+        endforeach()
+    endforeach()
 
     if(BUILD_TESTING)
         add_test(NAME phase0_sdl2_dummy COMMAND sdl2_smoke --once)
@@ -109,7 +132,7 @@ if(DUAL_RPI_BUILD_HOST)
                     "$<TARGET_FILE:phase3_game>" "$<TARGET_FILE:phase5_client>"
             )
             set_tests_properties(phase5_network_game PROPERTIES
-                ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+                ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
                 TIMEOUT 18
             )
             add_test(NAME phase7_network_quiz
@@ -117,7 +140,7 @@ if(DUAL_RPI_BUILD_HOST)
                     "$<TARGET_FILE:phase3_game>"
             )
             set_tests_properties(phase7_network_quiz PROPERTIES
-                ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+                ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
                 TIMEOUT 32
             )
         endif()

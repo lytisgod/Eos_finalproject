@@ -45,6 +45,50 @@ bool movement()
                  "player position is clamped inside the arena");
 }
 
+bool obstacleMovement()
+{
+    Simulation simulation;
+    simulation.startRound();
+    const auto move = [&](std::uint8_t p1, std::uint8_t p2, int ticks) {
+        for (int tick = 0; tick < ticks; ++tick) {
+            simulation.step({inputAt({rightSpawnX, spawnY}, p1), inputAt({leftSpawnX, spawnY}, p2)});
+        }
+    };
+    const auto& players = simulation.state().players;
+
+    move(InputState::down, InputState::down, 20);
+    move(InputState::right, InputState::left, 70);
+    const auto& left = obstacles[1];
+    const auto& right = obstacles[2];
+    const double leftContact = left.x - playerRadius;
+    const double rightContact = right.x + right.width + playerRadius;
+    if (!check(players[0].position.x == leftContact && players[1].position.x == rightContact,
+               "obstacles stop both players at their outer edges")) {
+        return false;
+    }
+
+    const double beforeSlide = players[0].position.y;
+    move(InputState::right | InputState::down, InputState::left | InputState::down, 4);
+    if (!check(players[0].position.x == leftContact && players[1].position.x == rightContact &&
+               players[0].position.y > beforeSlide && players[1].position.y > beforeSlide,
+               "players can slide along an obstacle with diagonal input")) {
+        return false;
+    }
+    move(InputState::down, InputState::down, 20);
+    move(InputState::right, InputState::left, 40);
+    if (!check(players[0].position.x > left.x + left.width && players[1].position.x < right.x,
+               "players can move around obstacles after clearing their edges")) {
+        return false;
+    }
+
+    simulation.startRound();
+    move(InputState::right, 0, 76);
+    move(InputState::up, 0, 60);
+    const auto& upper = obstacles[0];
+    return check(players[0].position.y == upper.y + upper.height + playerRadius,
+                 "the upper obstacle blocks vertical movement");
+}
+
 bool combat()
 {
     Simulation simulation;
@@ -120,5 +164,5 @@ bool timing()
 
 int main()
 {
-    return movement() && combat() && timing() ? 0 : 1;
+    return movement() && obstacleMovement() && combat() && timing() ? 0 : 1;
 }

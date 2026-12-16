@@ -17,7 +17,7 @@ cmake --build build-headless
 ./build-headless/cpp_smoke
 
 cd ~/EOS_final_project
-sudo apt install libsdl2-dev
+sudo apt install libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev
 cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release -DDUAL_RPI_BUILD_HOST=ON
 cmake --build build-host
 (cd build-host && ctest --output-on-failure)

@@ -6,6 +6,8 @@
 #include "host/rendering/sdl_input.hpp"
 #include "common/utility/udp_diagnostic.hpp"
 
+#include <SDL_mixer.h>
+
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -15,6 +17,8 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <unistd.h>
@@ -44,6 +48,63 @@ struct Options {
 
 struct SdlLifetime {
     ~SdlLifetime() { SDL_Quit(); }
+};
+
+class MatchMusic {
+public:
+    explicit MatchMusic(const std::string& assetDirectory)
+    {
+        audioOpen_ = Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, MIX_DEFAULT_CHANNELS, 1024) == 0;
+        if (!audioOpen_) {
+            std::cerr << "Game audio unavailable: " << Mix_GetError() << '\n';
+            return;
+        }
+        background_ = load(assetDirectory + "bgm.ogg");
+        result_ = load(assetDirectory + "result_music.mp3");
+    }
+
+    ~MatchMusic()
+    {
+        if (audioOpen_) {
+            Mix_HaltMusic();
+            background_.reset();
+            result_.reset();
+            Mix_CloseAudio();
+        }
+        Mix_Quit();
+    }
+
+    void update(eos::protocol::Stage stage)
+    {
+        using eos::protocol::Stage;
+        if (!audioOpen_ || stage == stage_) {
+            return;
+        }
+        stage_ = stage;
+        Mix_HaltMusic();
+        const bool playing = stage == Stage::playing;
+        const auto& track = playing ? background_ : result_;
+        if (stage != Stage::lobby && track && Mix_PlayMusic(track.get(), playing ? -1 : 0) != 0) {
+            std::cerr << "Music playback failed: " << Mix_GetError() << '\n';
+        }
+    }
+
+private:
+    using Music = std::unique_ptr<Mix_Music, decltype(&Mix_FreeMusic)>;
+
+    static Music load(const std::string& path)
+    {
+        Music track(Mix_LoadMUS(path.c_str()), Mix_FreeMusic);
+        if (!track) {
+            std::cerr << path << ": " << Mix_GetError() << '\n';
+        }
+        return track;
+    }
+
+    Music background_{nullptr, Mix_FreeMusic};
+    Music result_{nullptr, Mix_FreeMusic};
+    bool audioOpen_ = false;
+    eos::protocol::Stage stage_ = eos::protocol::Stage::lobby;
 };
 
 class SevenSegmentHp {
@@ -186,7 +247,7 @@ bool sameState(const game::GameState& a, const game::GameState& b)
     return true;
 }
 
-std::optional<game::GameState> replay(SDL_Renderer* renderer, int fps)
+std::optional<game::GameState> replay(ArenaRenderer& arena, int fps)
 {
     constexpr int seconds = 4;
     game::Simulation simulation;
@@ -205,7 +266,7 @@ std::optional<game::GameState> replay(SDL_Renderer* renderer, int fps)
             simulation.step({scriptedPlayerOne(steps), scriptedOpponent(steps)});
             ++steps;
         }
-        if (!drawArena(renderer, simulation.state())) {
+        if (!arena.draw(simulation.state(), std::chrono::duration_cast<std::chrono::milliseconds>(now))) {
             std::cerr << "Replay rendering failed: " << SDL_GetError() << '\n';
             return std::nullopt;
         }
@@ -220,10 +281,10 @@ std::optional<game::GameState> replay(SDL_Renderer* renderer, int fps)
     return state;
 }
 
-int verifyReplay(SDL_Renderer* renderer)
+int verifyReplay(ArenaRenderer& arena)
 {
-    const auto slow = replay(renderer, 30);
-    const auto fast = replay(renderer, 60);
+    const auto slow = replay(arena, 30);
+    const auto fast = replay(arena, 60);
     if (!slow || !fast || !sameState(*slow, *fast)) {
         std::cerr << "replay_status=FAIL\n";
         return 1;
@@ -291,7 +352,7 @@ void acceptQuiz(game::QuizMatch& quiz, game::Simulation& simulation, unsigned pl
     }
 }
 
-int play(SDL_Renderer* renderer, const Options& options)
+int play(SDL_Renderer* renderer, ArenaRenderer& arena, const std::string& assetDirectory, const Options& options)
 {
     const bool relative = !options.demo && !options.autoStart && SDL_SetRelativeMouseMode(SDL_TRUE) == 0;
     std::optional<RemoteInput> remote;
@@ -304,6 +365,7 @@ int play(SDL_Renderer* renderer, const Options& options)
     game::Simulation simulation;
     game::QuizMatch quiz;
     QuizOverlay overlay(renderer);
+    MatchMusic music(assetDirectory);
     if (!overlay.valid()) {
         std::cerr << "Quiz font initialization failed: " << SDL_GetError() << '\n';
         return 1;
@@ -317,7 +379,7 @@ int play(SDL_Renderer* renderer, const Options& options)
         hpDisplays->update(simulation.state());
     }
     // Initialize the display resources before measuring elapsed gameplay time.
-    if (!drawArena(renderer, simulation.state(), remote ? Opponent::remoteWaiting : Opponent::simulated)) {
+    if (!arena.draw(simulation.state(), {}, remote ? Opponent::remoteWaiting : Opponent::simulated)) {
         std::cerr << "Arena rendering failed: " << SDL_GetError() << '\n';
         return 1;
     }
@@ -326,7 +388,8 @@ int play(SDL_Renderer* renderer, const Options& options)
     }
     FixedStep scheduler;
     const auto period = std::chrono::nanoseconds(nanosecondsPerSecond / options.fps);
-    auto previous = Clock::now();
+    const auto startedAt = Clock::now();
+    auto previous = startedAt;
     if (options.demo) {
         quiz.start(previous);
     }
@@ -423,12 +486,14 @@ int play(SDL_Renderer* renderer, const Options& options)
                 reportRound(simulation.state());
             }
         }
+        music.update(stageFor(simulation.state().status));
         if (hpDisplays) {
             hpDisplays->update(simulation.state());
         }
         if (now >= nextFrame) {
             const auto p2 = remote ? remote->snapshot(now) : scriptedOpponent(simulation.state().roundTick);
-            if (!drawArena(renderer, simulation.state(), opponent, false, quiz.prompt().has_value()) ||
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - startedAt);
+            if (!arena.draw(simulation.state(), elapsed, opponent, false, quiz.prompt().has_value()) ||
                 !overlay.draw(quiz, simulation.state(), input.snapshot(), p2, now)) {
                 std::cerr << "Arena rendering failed: " << SDL_GetError() << '\n';
                 return 1;
@@ -489,7 +554,13 @@ int main(int argc, char* argv[])
         std::cout << "renderer=" << info.name << " video_driver=" << SDL_GetCurrentVideoDriver() << '\n';
     }
     try {
-        return options.verify ? verifyReplay(renderer.get()) : play(renderer.get(), options);
+        const std::unique_ptr<char, decltype(&SDL_free)> basePath(SDL_GetBasePath(), SDL_free);
+        if (!basePath) {
+            throw std::runtime_error(std::string("Cannot find game assets: ") + SDL_GetError());
+        }
+        const auto assetDirectory = std::string(basePath.get()) + "assets/";
+        ArenaRenderer arena(renderer.get(), assetDirectory);
+        return options.verify ? verifyReplay(arena) : play(renderer.get(), arena, assetDirectory, options);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

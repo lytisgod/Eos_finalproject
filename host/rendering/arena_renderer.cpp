@@ -1,7 +1,11 @@
 #include "host/rendering/arena_renderer.hpp"
 
+#include <SDL_image.h>
+
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -10,11 +14,84 @@ namespace {
 
 constexpr SDL_Color backdrop{12, 19, 31, 255};
 constexpr SDL_Color arenaSurface{17, 29, 45, 255};
-constexpr SDL_Color grid{24, 40, 57, 255};
 constexpr SDL_Color border{51, 74, 94, 255};
 constexpr SDL_Color light{220, 235, 248, 255};
 constexpr SDL_Color muted{145, 168, 185, 255};
 constexpr std::array<SDL_Color, 2> playerColors{{{90, 222, 246, 255}, {255, 139, 111, 255}}};
+constexpr int gunWidth = 44;
+constexpr int gunHeight = 21;
+
+using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
+using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+
+Surface loadImage(const std::string& path)
+{
+    Surface image(IMG_Load(path.c_str()), SDL_FreeSurface);
+    if (!image) {
+        throw std::runtime_error(path + ": " + IMG_GetError());
+    }
+    return image;
+}
+
+Texture makeTexture(SDL_Renderer* renderer, SDL_Surface* surface, const std::string& path)
+{
+    Texture texture(SDL_CreateTextureFromSurface(renderer, surface), SDL_DestroyTexture);
+    if (!texture) {
+        throw std::runtime_error(path + ": " + SDL_GetError());
+    }
+    return texture;
+}
+
+Texture loadBackground(SDL_Renderer* renderer, const std::string& path)
+{
+    const auto image = loadImage(path);
+    // Crop to the arena's aspect ratio and keep only the pixels needed at its logical size.
+    const int width = std::min(image->w, image->h * game::arenaWidth / game::arenaHeight);
+    const int height = std::min(image->h, image->w * game::arenaHeight / game::arenaWidth);
+    const SDL_Rect crop{(image->w - width) / 2, (image->h - height) / 2, width, height};
+    Surface field(SDL_CreateRGBSurfaceWithFormat(0, game::arenaWidth, game::arenaHeight, 32, SDL_PIXELFORMAT_RGBA32),
+                  SDL_FreeSurface);
+    if (!field || SDL_SetSurfaceBlendMode(image.get(), SDL_BLENDMODE_NONE) != 0 ||
+        SDL_BlitScaled(image.get(), &crop, field.get(), nullptr) != 0) {
+        throw std::runtime_error(path + ": " + SDL_GetError());
+    }
+    auto texture = makeTexture(renderer, field.get(), path);
+    if (SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_NONE) != 0 ||
+        SDL_SetTextureColorMod(texture.get(), 140, 140, 140) != 0) {
+        throw std::runtime_error(path + ": " + SDL_GetError());
+    }
+    return texture;
+}
+
+Texture loadGun(SDL_Renderer* renderer, const std::string& path)
+{
+    const auto image = loadImage(path);
+    Surface pixels(SDL_ConvertSurfaceFormat(image.get(), SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface);
+    if (!pixels) {
+        throw std::runtime_error(path + ": " + SDL_GetError());
+    }
+    // Key out the JPEG's white background, including the space inside the grip.
+    for (int y = 0; y < pixels->h; ++y) {
+        auto* row = static_cast<Uint8*>(pixels->pixels) + y * pixels->pitch;
+        for (int x = 0; x < pixels->w; ++x) {
+            auto* pixel = row + x * 4;
+            if (std::min({pixel[0], pixel[1], pixel[2]}) >= 235) {
+                pixel[3] = 0;
+            }
+        }
+    }
+    Surface sprite(SDL_CreateRGBSurfaceWithFormat(0, gunWidth, gunHeight, 32, SDL_PIXELFORMAT_RGBA32),
+                   SDL_FreeSurface);
+    if (!sprite || SDL_SetSurfaceBlendMode(pixels.get(), SDL_BLENDMODE_NONE) != 0 ||
+        SDL_BlitScaled(pixels.get(), nullptr, sprite.get(), nullptr) != 0) {
+        throw std::runtime_error(path + ": " + SDL_GetError());
+    }
+    auto texture = makeTexture(renderer, sprite.get(), path);
+    if (SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND) != 0) {
+        throw std::runtime_error(path + ": " + SDL_GetError());
+    }
+    return texture;
+}
 
 // 3 by 5 pixel glyphs. Digits are followed by uppercase letters.
 constexpr std::uint8_t glyphs[][5] = {
@@ -41,6 +118,15 @@ public:
     void fill(SDL_Rect box) { check(SDL_RenderFillRect(renderer_, &box)); }
     void outline(SDL_Rect box) { check(SDL_RenderDrawRect(renderer_, &box)); }
     void line(int x, int y, int toX, int toY) { check(SDL_RenderDrawLine(renderer_, x, y, toX, toY)); }
+    void image(SDL_Texture* texture, SDL_Rect box) { check(SDL_RenderCopy(renderer_, texture, nullptr, &box)); }
+    void rotated(SDL_Texture* texture, SDL_Rect box, double angle, SDL_Point pivot, SDL_RendererFlip flip)
+    {
+        check(SDL_RenderCopyEx(renderer_, texture, nullptr, &box, angle, &pivot, flip));
+    }
+    void animation(GifAnimation& gif, int x, int y, std::chrono::milliseconds elapsed)
+    {
+        ok_ = ok_ && gif.draw(renderer_, x, y, elapsed);
+    }
     void disc(int x, int y, int radius)
     {
         for (int row = -radius; row <= radius; ++row) {
@@ -69,10 +155,10 @@ public:
             x += 4 * scale;
         }
     }
-    void centered(std::string_view label, int y, int scale)
+    void centered(std::string_view label, int y, int scale, int x = canvasWidth / 2)
     {
         const auto width = (static_cast<int>(label.size()) * 4 - 1) * scale;
-        text(label, (canvasWidth - width) / 2, y, scale);
+        text(label, x - width / 2, y, scale);
     }
     bool ok() const { return ok_; }
 
@@ -115,22 +201,74 @@ void drawProjectile(Painter& painter, const game::Projectile& projectile)
     painter.disc(screenX(tip.x), screenY(tip.y), radius);
 }
 
-void drawPlayer(Painter& painter, const game::Player& player, SDL_Color color)
+void drawGun(Painter& painter, SDL_Texture* gun, int x, int y, game::Vec2 direction)
+{
+    constexpr int muzzleY = 6;
+    constexpr double degreesPerRadian = 180.0 / 3.14159265358979323846;
+    // The muzzle faces left in gum.jpg. Keep it on the firing axis when flipping the grip.
+    const bool facesRight = direction.x > 0;
+    const SDL_Point pivot{30, facesRight ? gunHeight - muzzleY : muzzleY};
+    const double angle = std::atan2(-direction.y, -direction.x) * degreesPerRadian;
+    painter.rotated(gun, {x - pivot.x, y - pivot.y, gunWidth, gunHeight}, angle, pivot,
+                    facesRight ? SDL_FLIP_VERTICAL : SDL_FLIP_NONE);
+}
+
+void drawPlayer(Painter& painter, const game::Player& player, SDL_Color color,
+                GifAnimation& gif, SDL_Texture* gun, std::chrono::milliseconds elapsed)
 {
     const auto x = screenX(player.position.x);
     const auto y = screenY(player.position.y);
     painter.ink(color);
     if (player.hp > 0) {
-        painter.line(x, y, screenX(player.position.x + player.direction.x * 29),
-                    screenY(player.position.y + player.direction.y * 29));
-        painter.disc(x, y, static_cast<int>(game::playerRadius));
-        painter.ink(arenaSurface);
-        painter.disc(x, y, 12);
-        painter.ink(color);
-        painter.disc(x, y, 5);
+        painter.animation(gif, x, y, elapsed);
+        drawGun(painter, gun, x, y, player.direction);
     } else {
         painter.line(x - 9, y - 9, x + 9, y + 9);
         painter.line(x - 9, y + 9, x + 9, y - 9);
+    }
+}
+
+void drawBattlefield(Painter& painter, const SDL_Rect& arena, const game::GameState& state,
+                     SDL_Texture* background, SDL_Texture* gun, std::array<GifAnimation, 2>& players,
+                     std::chrono::milliseconds elapsed)
+{
+    painter.clip(&arena);
+    painter.image(background, arena);
+    for (const auto& obstacle : game::obstacles) {
+        const SDL_Rect box{arena.x + obstacle.x, arena.y + obstacle.y, obstacle.width, obstacle.height};
+        painter.ink({18, 35, 49, 255});
+        painter.fill(box);
+        painter.ink({52, 79, 94, 255});
+        painter.fill({box.x + 4, box.y + 4, box.w - 8, box.h - 8});
+        painter.ink({127, 178, 191, 255});
+        painter.outline(box);
+        painter.line(box.x + 5, box.y + 5, box.x + box.w - 6, box.y + 5);
+    }
+    for (const auto& projectile : state.projectiles) {
+        drawProjectile(painter, projectile);
+    }
+    for (std::size_t i = 0; i < state.players.size(); ++i) {
+        drawPlayer(painter, state.players[i], playerColors[i], players[i], gun, elapsed);
+    }
+    painter.ink(playerColors[0]);
+    drawCrosshair(painter, state.players[0].aim, 4, 11);
+    painter.ink(playerColors[1]);
+    drawCrosshair(painter, state.players[1].aim, 13, 19);
+    painter.clip(nullptr);
+}
+
+void drawResult(Painter& painter, const SDL_Rect& arena, bool playerOneWon,
+                GifAnimation& winner, GifAnimation& loser, std::chrono::milliseconds elapsed)
+{
+    painter.ink(border);
+    painter.line(canvasWidth / 2, arena.y, canvasWidth / 2, arena.y + arena.h);
+    for (std::size_t i = 0; i < playerColors.size(); ++i) {
+        const bool won = (i == 0) == playerOneWon;
+        const auto x = arena.x + arena.w / 4 + static_cast<int>(i) * arena.w / 2;
+        const auto label = std::string(i == 0 ? "P1" : "P2") + (won ? " WINNER" : " LOSER");
+        painter.ink(playerColors[i]);
+        painter.centered(label, arena.y + 30, 3, x);
+        painter.animation(won ? winner : loser, x, arena.y + arena.h / 2 + 20, elapsed);
     }
 }
 
@@ -176,43 +314,48 @@ const char* roundLabel(game::RoundStatus status)
     return "";
 }
 
-bool drawArena(SDL_Renderer* renderer, const game::GameState& state, Opponent opponent, bool present, bool quizPaused)
+ArenaRenderer::ArenaRenderer(SDL_Renderer* renderer, const std::string& assetDirectory)
+    : renderer_(renderer),
+      background_(loadBackground(renderer, assetDirectory + "arena_background.png")),
+      gun_(loadGun(renderer, assetDirectory + "gum.jpg")),
+      players_{{{renderer, assetDirectory + "pro_p1.gif", 64, 54},
+                {renderer, assetDirectory + "pro_p2.gif", 96, 81}}},
+      winner_(renderer, assetDirectory + "winner.gif", 282, 282),
+      loser_(renderer, assetDirectory + "loser.gif", 282, 282)
 {
-    Painter painter(renderer);
+}
+
+bool ArenaRenderer::draw(const game::GameState& state, std::chrono::milliseconds time,
+                         Opponent opponent, bool present, bool quizPaused)
+{
+    if (state.status != shownStatus_ || time < animationStart_) {
+        shownStatus_ = state.status;
+        animationStart_ = time;
+    }
+    const auto elapsed = time - animationStart_;
+    Painter painter(renderer_);
     painter.ink(backdrop);
     painter.clear();
 
     const SDL_Rect arena{arenaX, arenaY, game::arenaWidth, game::arenaHeight};
     painter.ink(arenaSurface);
     painter.fill(arena);
-    painter.clip(&arena);
-    painter.ink(grid);
-    for (int x = arenaX + 32; x < arenaX + arena.w; x += 32) {
-        painter.line(x, arenaY, x, arenaY + arena.h);
+    const bool hasWinner = state.status == game::RoundStatus::playerOneWon ||
+                           state.status == game::RoundStatus::playerTwoWon;
+    if (hasWinner) {
+        drawResult(painter, arena, state.status == game::RoundStatus::playerOneWon, winner_, loser_, elapsed);
+    } else {
+        drawBattlefield(painter, arena, state, background_.get(), gun_.get(), players_, elapsed);
     }
-    for (int y = arenaY + 32; y < arenaY + arena.h; y += 32) {
-        painter.line(arenaX, y, arenaX + arena.w, y);
-    }
-    painter.ink(border);
-    painter.line(canvasWidth / 2, arenaY, canvasWidth / 2, arenaY + arena.h);
-    for (const auto& projectile : state.projectiles) {
-        drawProjectile(painter, projectile);
-    }
-    for (std::size_t i = 0; i < state.players.size(); ++i) {
-        drawPlayer(painter, state.players[i], playerColors[i]);
-    }
-    painter.ink(playerColors[0]);
-    drawCrosshair(painter, state.players[0].aim, 4, 11);
-    painter.ink(playerColors[1]);
-    drawCrosshair(painter, state.players[1].aim, 13, 19);
-    painter.clip(nullptr);
     painter.ink(border);
     painter.outline(arena);
     drawHealth(painter, state, opponent);
     painter.ink(light);
     painter.centered(quizPaused ? "QUIZ PAUSED" : roundLabel(state.status), 30, 2);
 
-    if (state.status != game::RoundStatus::playing) {
+    const bool needsInput = opponent == Opponent::remoteWaiting || opponent == Opponent::remoteStale;
+    const auto restartHint = needsInput ? "WAITING FOR P2" : "ENTER TO RESTART";
+    if (!hasWinner && state.status != game::RoundStatus::playing) {
         const SDL_Rect card{314, arenaY + arena.h / 2 - 42, 332, 84};
         painter.ink(backdrop);
         painter.fill(card);
@@ -221,19 +364,21 @@ bool drawArena(SDL_Renderer* renderer, const game::GameState& state, Opponent op
         painter.ink(light);
         painter.centered(roundLabel(state.status), card.y + 17, 4);
         painter.ink(muted);
-        const bool needsInput = opponent == Opponent::remoteWaiting || opponent == Opponent::remoteStale;
-        const auto hint = needsInput ? "WAITING FOR P2" :
-                          state.status == game::RoundStatus::ready ? "ENTER TO START" : "ENTER TO RESTART";
+        const auto hint = !needsInput && state.status == game::RoundStatus::ready ? "ENTER TO START" : restartHint;
         painter.centered(hint, card.y + 55, 2);
     }
     painter.ink(muted);
-    painter.centered(quizPaused ? "ESC EXIT" : "WASD MOVE   MOUSE AIM   LEFT CLICK FIRE   ESC EXIT", 520, 2);
+    if (hasWinner) {
+        painter.centered(std::string(restartHint) + "   ESC EXIT", 520, 2);
+    } else {
+        painter.centered(quizPaused ? "ESC EXIT" : "WASD MOVE   MOUSE AIM   LEFT CLICK FIRE   ESC EXIT", 520, 2);
+    }
 
     if (!painter.ok()) {
         return false;
     }
     if (present) {
-        SDL_RenderPresent(renderer);
+        SDL_RenderPresent(renderer_);
     }
     return true;
 }

@@ -63,3 +63,7 @@ cd ~/EOS_final_project &&
   ipv4.never-default yes connection.autoconnect yes \
   connection.autoconnect-priority 100 &&
 sudo nmcli connection up id eos-direct ifname eth0
+
+
+dual thread server implement:
+ cd ~/eos-threaded && ./build/threaded_server --listen 192.168.77.2 192.168.77.1 47000  --sevenseg   --buzzer
